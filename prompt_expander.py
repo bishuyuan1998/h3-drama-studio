@@ -323,15 +323,30 @@ def _call_llm_json(cfg: dict, messages: list[dict], max_tokens: int = 3500, temp
         except Exception:
             pass
 
-    # 1. OpenAI-compatible API if configured (skip EasyColab cleanly in auto mode if L4 has no LLM loaded)
+    # 1. OpenAI-compatible API if configured.
+    # In easycolab_cloud mode, auto-free ComfyUI VRAM and wake cloud Qwen3.8-27B instead of falling back to local Ollama 4B!
+    is_cloud_mode = cfg.get("compute_mode") == "easycolab_cloud"
     should_try_api = bool(backend in ("auto", "openai_compat") and api_url and api_key)
     if should_try_api and backend == "auto" and not _is_easycolab_llm_loaded(cfg, api_url):
-        should_try_api = False
+        if is_cloud_mode:
+            try:
+                import cloud_comfy as cc
+                print("[LLM] Cloud 27B was unloaded for ComfyUI — freeing ComfyUI VRAM & waking cloud Qwen3.8-27B...", flush=True)
+                if cc.ensure_easycolab_llm_loaded(cfg, timeout=180):
+                    _EC_LLM_PROBE_CACHE[api_url] = (time.monotonic(), True)
+                else:
+                    should_try_api = False
+            except Exception as exc:
+                print(f"[LLM] Auto-wake cloud 27B failed: {exc}", flush=True)
+                should_try_api = False
+        else:
+            should_try_api = False
 
     cloud_27b_active = bool(
-        should_try_api
-        and cfg.get("compute_mode") == "easycolab_cloud"
-        and _is_easycolab_llm_loaded(cfg, api_url)
+        is_cloud_mode
+        and backend in ("auto", "openai_compat")
+        and api_url
+        and api_key
     )
 
     if should_try_api:

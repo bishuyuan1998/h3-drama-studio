@@ -286,8 +286,11 @@ def api_health():
     has_api = bool(cfg.get("llm", {}).get("openai_base_url") and (cfg.get("llm", {}).get("openai_api_key") or os.environ.get("OPENAI_API_KEY")))
     qwen_cloud_loaded = bool(ec_summary.get("qwen_loaded"))
     llm_backend = cfg.get("llm", {}).get("backend", "auto")
-    if has_api and (qwen_cloud_loaded or llm_backend == "openai_compat" or not llm_models):
-        llm_active = f"cloud:{cfg.get('llm', {}).get('openai_model', 'Qwen3.8-27B')}" if "easycolab" in str(ec_summary) or mode == "easycolab_cloud" else f"api:{cfg.get('llm', {}).get('openai_model', 'api')}"
+    if mode == "easycolab_cloud" and has_api and llm_backend != "ollama":
+        model_lbl = cfg.get("llm", {}).get("openai_model", "Qwen/Qwen3.8-27B")
+        llm_active = f"cloud:{model_lbl}" if qwen_cloud_loaded else f"cloud:{model_lbl}(自动唤醒)"
+    elif has_api and (qwen_cloud_loaded or llm_backend == "openai_compat" or not llm_models):
+        llm_active = f"api:{cfg.get('llm', {}).get('openai_model', 'api')}"
     elif llm_models:
         llm_active = f"ollama:{llm_models[0]}"
     elif has_api:
