@@ -441,6 +441,7 @@
             <input type="number" id="pCrf" min="12" max="24" value="13" />
           </div>
         </div>
+        <label class="toggle-row"><span>人脸身份自动裁切锚点（只锁长相、防原图衣服串入）</span><input type="checkbox" id="pFaceCrop" checked /></label>
         <label class="toggle-row"><span>扩写时自动联网找真实照片作参考 (&lt;Picture 2&gt;)</span><input type="checkbox" id="pAutoWebRefs" checked /></label>
         <label class="toggle-row"><span>启用 BlockSparseAttention (sol-attn 提速)</span><input type="checkbox" id="pSol" /></label>
         <label class="toggle-row"><span>高步数(≥20步)关闭 Turbo LoRA 跑原生满血 DiT</span><input type="checkbox" id="pDisableTurboHigh" checked /></label>
@@ -772,6 +773,7 @@ function applyRecommendedDefaults(showToast = false) {
   document.getElementById("pCrf").value = rd.crf ?? 13;
   document.getElementById("pSol").checked = Boolean(rd.use_sol);
   document.getElementById("pDisableTurboHigh").checked = rd.disable_turbo_lora !== false;
+  document.getElementById("pFaceCrop").checked = rd.face_crop_anchor !== false;
   document.getElementById("pAutoWebRefs").checked = rd.auto_web_refs !== false;
   document.getElementById("pEnableSfx").checked = rd.enable_sfx !== false;
   updateDurationUI();
@@ -878,6 +880,7 @@ async function loadProject(name) {
   document.getElementById("valShift").textContent = parseFloat(document.getElementById("pShift").value).toFixed(1);
   document.getElementById("pSeed").value = p.base_seed ?? 500;
   document.getElementById("pCrf").value = p.crf ?? rd.crf ?? 13;
+  document.getElementById("pFaceCrop").checked = p.face_crop_anchor !== undefined ? Boolean(p.face_crop_anchor) : (rd.face_crop_anchor !== false);
   document.getElementById("pAutoWebRefs").checked = p.auto_web_refs !== undefined ? Boolean(p.auto_web_refs) : (rd.auto_web_refs !== false);
   document.getElementById("pSol").checked = p.use_sol !== undefined ? Boolean(p.use_sol) : Boolean(rd.use_sol);
   document.getElementById("pDisableTurboHigh").checked = p.disable_turbo_lora !== undefined ? Boolean(p.disable_turbo_lora) : (rd.disable_turbo_lora !== false);
@@ -971,6 +974,7 @@ function collectMeta() {
       shift_video: parseFloat(document.getElementById("pShift").value),
       base_seed: parseInt(document.getElementById("pSeed").value, 10) || 500,
       crf: parseInt(document.getElementById("pCrf").value, 10) || 13,
+      face_crop_anchor: document.getElementById("pFaceCrop").checked,
       auto_web_refs: document.getElementById("pAutoWebRefs").checked,
       use_sol: document.getElementById("pSol").checked,
       disable_turbo_lora: document.getElementById("pDisableTurboHigh").checked,

@@ -11,16 +11,68 @@ from __future__ import annotations
 import io
 import json
 import re
+import shutil
+import tempfile
 import urllib.parse
 import urllib.request
 from pathlib import Path
 from PIL import Image
 
+try:
+    import cv2
+    import numpy as np
+except Exception:
+    cv2 = None
+    np = None
+
 USER_AGENT = "H3DramaStudio/2.0 (Open-Source Cinema Workbench)"
+_YUNET_URL = "https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx"
 _BLOCKED_TERMS = re.compile(
-    r"\b(?:nsfw|nude|naked|porn|erotic|explicit|lingerie|bikini|underwear|svg|logo|icon|map|diagram|chart|flag|screenshot|banner|watermark|shutterstock|getty)\b",
+    r"\b(?:nsfw|nude|naked|porn|erotic|explicit|lingerie|bikini|underwear|svg|logo|icon|map|diagram|chart|flag|screenshot|banner|watermark|shutterstock|getty|"
+    r"portrait|person|people|man|woman|male|female|girl|boy|chap|lady|gentleman|family|child|kid|couple|bride|groom|tourist|pedestrian|"
+    r"model|crowd|selfie|face|wedding|costume|fashion|cosplay|actor|actress|singer)\b",
     re.I,
 )
+
+
+def _contains_prominent_face(im: Image.Image) -> bool:
+    """Reject web reference photos containing people/faces so <Picture 2> never leaks unrelated clothes onto <Subject 1>."""
+    if cv2 is None or np is None:
+        return False
+    try:
+        arr = np.array(im.convert("RGB"))
+        h, w = arr.shape[:2]
+        if max(h, w) > 960:
+            scale = 960.0 / max(h, w)
+            arr = cv2.resize(arr, (int(round(w * scale)), int(round(h * scale))))
+            h, w = arr.shape[:2]
+
+        if hasattr(cv2, "FaceDetectorYN"):
+            local_onnx = Path(__file__).resolve().parent / "models" / "face_detection_yunet_2023mar.onnx"
+            ascii_onnx = Path(tempfile.gettempdir()) / "h3_studio_yunet_2023mar.onnx"
+            if not local_onnx.is_file():
+                local_onnx.parent.mkdir(parents=True, exist_ok=True)
+                req = urllib.request.Request(_YUNET_URL, headers={"User-Agent": USER_AGENT})
+                with urllib.request.urlopen(req, timeout=20) as resp:
+                    local_onnx.write_bytes(resp.read())
+            if local_onnx.is_file() and (not ascii_onnx.is_file() or ascii_onnx.stat().st_size != local_onnx.stat().st_size):
+                shutil.copy2(local_onnx, ascii_onnx)
+            if ascii_onnx.is_file():
+                bgr = cv2.cvtColor(arr, cv2.COLOR_RGB2BGR)
+                det = cv2.FaceDetectorYN.create(str(ascii_onnx), "", (w, h), 0.60, 0.3, 15)
+                _, faces = det.detect(bgr)
+                return faces is not None and len(faces) > 0
+
+        if hasattr(cv2, "CascadeClassifier"):
+            gray = cv2.cvtColor(arr, cv2.COLOR_RGB2GRAY)
+            xml_path = str(Path(cv2.data.haarcascades) / "haarcascade_frontalface_alt2.xml")
+            if Path(xml_path).is_file():
+                det = cv2.CascadeClassifier(xml_path)
+                faces = det.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(42, 42))
+                return len(faces) > 0
+    except Exception:
+        return False
+    return False
 
 
 def _http_get_json(url: str, timeout: int = 12) -> dict:
@@ -189,6 +241,9 @@ def fetch_real_references(
                     try:
                         im = _http_download_image(u, timeout=16, min_side=min_s)
                         if im is None:
+                            continue
+                        if _contains_prominent_face(im):
+                            print(f"[RefRetriever] Skip face/person image to prevent outfit contamination: {cand['title'][:50]}", flush=True)
                             continue
                         if max(im.size) > max_side:
                             im.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)

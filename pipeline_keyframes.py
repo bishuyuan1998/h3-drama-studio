@@ -4,12 +4,80 @@
 import argparse
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
+import urllib.request
 from pathlib import Path
 from PIL import Image
+
+try:
+    import cv2
+    import numpy as np
+except Exception:
+    cv2 = None
+    np = None
+
+_YUNET_URL = "https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx"
+
+
+def detect_faces_xywh(im: Image.Image, score_thresh: float = 0.62) -> list[tuple[int, int, int, int]]:
+    """Detect faces as [(x, y, w, h), ...] using OpenCV YuNet (OpenCV 4.8+/5.0+) with Haar fallback."""
+    if cv2 is None or np is None:
+        return []
+    rgb = np.array(im.convert("RGB"))
+    orig_h, orig_w = rgb.shape[:2]
+    scale = 1.0
+    if max(orig_h, orig_w) > 1280:
+        scale = 1280.0 / max(orig_h, orig_w)
+        rgb = cv2.resize(rgb, (int(round(orig_w * scale)), int(round(orig_h * scale))))
+    h, w = rgb.shape[:2]
+
+    # 1. YuNet neural face detector (works on night, angled, and OpenCV 5.0)
+    if hasattr(cv2, "FaceDetectorYN"):
+        try:
+            local_onnx = STUDIO_ROOT / "models" / "face_detection_yunet_2023mar.onnx"
+            ascii_onnx = Path(tempfile.gettempdir()) / "h3_studio_yunet_2023mar.onnx"
+            if not local_onnx.is_file():
+                local_onnx.parent.mkdir(parents=True, exist_ok=True)
+                req = urllib.request.Request(_YUNET_URL, headers={"User-Agent": "H3DramaStudio/2.0"})
+                with urllib.request.urlopen(req, timeout=20) as resp:
+                    local_onnx.write_bytes(resp.read())
+            if local_onnx.is_file() and (not ascii_onnx.is_file() or ascii_onnx.stat().st_size != local_onnx.stat().st_size):
+                shutil.copy2(local_onnx, ascii_onnx)
+            if ascii_onnx.is_file():
+                bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+                det = cv2.FaceDetectorYN.create(str(ascii_onnx), "", (w, h), score_thresh, 0.3, 15)
+                _, faces = det.detect(bgr)
+                if faces is not None and len(faces) > 0:
+                    inv = 1.0 / scale
+                    return [
+                        (int(round(f[0] * inv)), int(round(f[1] * inv)), int(round(f[2] * inv)), int(round(f[3] * inv)))
+                        for f in faces
+                        if float(f[-1]) >= score_thresh and f[2] >= 24 and f[3] >= 24
+                    ]
+        except Exception:
+            pass
+
+    # 2. Classic OpenCV 4.x Haar Cascade fallback
+    if hasattr(cv2, "CascadeClassifier"):
+        try:
+            gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+            for xml_name in ("haarcascade_frontalface_alt2.xml", "haarcascade_frontalface_default.xml"):
+                xml_path = str(Path(cv2.data.haarcascades) / xml_name)
+                if not Path(xml_path).is_file():
+                    continue
+                det = cv2.CascadeClassifier(xml_path)
+                found = det.detectMultiScale(gray, scaleFactor=1.08, minNeighbors=4, minSize=(40, 40))
+                if len(found):
+                    inv = 1.0 / scale
+                    return [(int(round(x * inv)), int(round(y * inv)), int(round(fw * inv)), int(round(fh * inv))) for x, y, fw, fh in found]
+        except Exception:
+            pass
+    return []
 
 STUDIO_ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(STUDIO_ROOT))
@@ -79,6 +147,63 @@ def ensure_main_anchor(project_dir: Path, meta: dict):
     print(f"[Anchor] Generated -> {main_anchor}", flush=True)
 
 
+def _build_face_id_crop(src: Path, cache_dir: Path) -> Path:
+    """Create a tight face+hair-only anchor crop from a full/half-body reference photo.
+
+    Prevents MiniMax-H3-Image's VAE conditioning from leaking the reference photo's
+    original clothing onto <Subject 1> when a new target wardrobe is requested.
+    """
+    if not src.is_file():
+        return src
+    digest = _file_sha256(src)[:10]
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    out = cache_dir / f"_face_id_{src.stem}_{digest}.png"
+    if out.is_file():
+        return out
+
+    im = Image.open(src).convert("RGB")
+    img_w, img_h = im.size
+    crop_box = None
+
+    faces = detect_faces_xywh(im, score_thresh=0.60)
+    if faces:
+        # Pick largest detected face
+        x, y, fw, fh = max(faces, key=lambda b: int(b[2]) * int(b[3]))
+        if (fh / max(1, img_h)) >= 0.44:
+            # Already a tight close-up headshot; no crop needed
+            return src
+        # Tight head + hair + upper neck ONLY (cuts cleanly above clothing!)
+        top = max(0, int(y - fh * 0.52))
+        bottom = min(img_h, int(y + fh * 1.16))
+        cx = x + fw / 2.0
+        half_w = max(fw * 0.90, (bottom - top) * 0.44)
+        left = max(0, int(cx - half_w))
+        right = min(img_w, int(cx + half_w))
+        if (right - left) >= 80 and (bottom - top) >= 80:
+            crop_box = (left, top, right, bottom)
+
+    if crop_box is None and img_h >= img_w * 1.12:
+        # Fallback for full/half-body vertical portrait when face is side-profile
+        ch = int(img_h * 0.42)
+        cw = min(img_w, int(ch * 1.1))
+        x0 = max(0, (img_w - cw) // 2)
+        crop_box = (x0, 0, x0 + cw, ch)
+
+    if crop_box is None:
+        return src
+
+    cropped = im.crop(crop_box)
+    if min(cropped.size) < 512:
+        scale = 512.0 / max(1, min(cropped.size))
+        cropped = cropped.resize(
+            (int(round(cropped.size[0] * scale)), int(round(cropped.size[1] * scale))),
+            Image.Resampling.LANCZOS,
+        )
+    cropped.save(out)
+    print(f"[Anchor] Face-ID crop created ({img_w}x{img_h} -> {cropped.size[0]}x{cropped.size[1]}, stripped old outfit): {out.name}", flush=True)
+    return out
+
+
 def _compute_h3_image_size(w: int, h: int) -> tuple[int, int]:
     """Compute crisp ~4MP area (multiple of 32, MiniMax-H3-Image official 4MP-20MP sweet spot)."""
     ratio = (w / h) if (w and h) else (16.0 / 9.0)
@@ -92,7 +217,36 @@ def _compute_h3_image_size(w: int, h: int) -> tuple[int, int]:
     return (img_w, img_h)
 
 
-def build_h3_image_graph(proj_name: str, sid: str, uploaded_refs: list[str], w: int, h: int, seed: int, prompt: str, style: str):
+def _strip_leading_identity_boilerplate(text: str) -> str:
+    """Remove redundant identity-preservation preamble so wardrobe & scene come first without duplication."""
+    s = (text or "").strip()
+    s = re.sub(r"^Subject\s+Outfit\s+Lock\s*:\s*", "", s, flags=re.I).strip()
+    s = re.sub(
+        r"^<Subject\s*1>\s+is\s+the\s+person\s+in\s+<Picture\s*1>\.\s*",
+        "",
+        s,
+        flags=re.I,
+    ).strip()
+    s = re.sub(
+        r"^(?:<Subject\s*1>'s|His|Her|Their)\s+(?:exact\s+)?facial\s+identity[^.]*\.\s*",
+        "",
+        s,
+        flags=re.I,
+    ).strip()
+    return s
+
+
+def build_h3_image_graph(
+    proj_name: str,
+    sid: str,
+    uploaded_refs: list[str],
+    w: int,
+    h: int,
+    seed: int,
+    prompt: str,
+    style: str,
+    wardrobe_lock: str = "",
+):
     """Official Comfy-Org MiniMax-H3-Image 6-step native CFG=1.0 multi-reference 4MP PNG workflow."""
     img_w, img_h = _compute_h3_image_size(w, h)
     p_clean = (prompt or "").strip()
@@ -106,31 +260,36 @@ def build_h3_image_graph(proj_name: str, sid: str, uploaded_refs: list[str], w: 
     style_en = style_clean if (style_clean and all(ord(c) < 128 for c in style_clean)) else ""
     style_tail = f" Photographic look: {style_en}." if style_en else ""
 
+    wardrobe_clean = (wardrobe_lock or "").strip().rstrip(".")
+    # Only inject English wardrobe lock directly (MiniMax-H3-Image prompt works best in unified English)
+    ascii_ratio = (sum(1 for c in wardrobe_clean if ord(c) < 128) / max(1, len(wardrobe_clean))) if wardrobe_clean else 0.0
+    wardrobe_en = wardrobe_clean[:260].rstrip(" .;,") if ascii_ratio >= 0.75 else ""
+
     extra_ref_clause = ""
     if len(uploaded_refs) >= 2:
         extra_pics = ", ".join(f"<Picture {i}>" for i in range(2, len(uploaded_refs) + 1))
         extra_ref_clause = (
-            f" Use {extra_pics} as real-world photographic reference for authentic environmental lighting physics, "
-            "architectural surface patina, natural color temperature, and tactile real-camera realism while keeping the scene layout faithful to the description."
+            f" Use {extra_pics} strictly for background atmosphere, architectural surface patina, and lighting color temperature only; "
+            "keep <Subject 1>'s clothing, pose, and body 100% faithful to the wardrobe and scene described above."
         )
 
-    if "<subject 1>" in p_clean.lower() and "<picture 1>" in p_clean.lower():
-        full_prompt = f"{p_clean}{extra_ref_clause}{style_tail}"
-    elif uploaded_refs:
+    if uploaded_refs:
+        body = _strip_leading_identity_boilerplate(p_clean)
+        wardrobe_lead = (
+            f"MANDATORY OUTFIT FOR <Subject 1>: {wardrobe_en}. "
+            if wardrobe_en
+            else ""
+        )
         ref_intro = (
             "<Subject 1> is the person in <Picture 1>. "
-            "<Subject 1>'s facial identity, bone structure, and likeness from <Picture 1> are preserved, "
-            "while clothing, body posture, camera angle, lighting, and surrounding environment are fully transformed into the target scene. "
+            "Keep ONLY <Subject 1>'s face, eyes, and hair likeness from <Picture 1>; completely replace clothing, pose, framing, lighting, and setting. "
         )
-        full_prompt = (
-            f"{ref_intro}{p_clean}{extra_ref_clause}{style_tail} "
-            "Captured as an authentic unretouched 35mm live-action film photograph with tack-sharp optical focus, "
-            "natural human skin pores, crisp woven fabric textures, and physically grounded shadows."
-        )
+        full_prompt = f"{ref_intro}{wardrobe_lead}{body}{extra_ref_clause}{style_tail}"
     else:
+        wardrobe_lead = f"MANDATORY OUTFIT: {wardrobe_en}. " if wardrobe_en else ""
         full_prompt = (
-            f"{p_clean}{style_tail} "
-            "Captured as an authentic unretouched 35mm live-action film photograph with tack-sharp optical focus and physically grounded shadows."
+            f"{wardrobe_lead}{p_clean}{style_tail} "
+            "Captured as an authentic unretouched 35mm live-action film photograph with sharp optical focus and grounded shadows."
         )
 
     unet_name = cc.resolve_model_name(
@@ -296,12 +455,20 @@ def run_keyframes(project_dir: Path, force: bool = False):
     ensure_main_anchor(project_dir, meta)
 
     anchors_dir = project_dir / "anchors"
+    face_cache_dir = anchors_dir / "_face_id"
     uploaded_cache: dict[str, str] = {}
+    params = meta.get("params") or {}
+    use_face_crop = params.get("face_crop_anchor", True) is not False
+    wardrobe_lock = str((meta.get("visual_bible") or {}).get("character_wardrobe_lock") or "").strip()
 
-    def _stage_ref(fname: str) -> str:
-        if fname not in uploaded_cache:
-            uploaded_cache[fname] = cc.upload_input(anchors_dir / fname, f"studio_refs_{project_dir.name}", cfg=CFG)
-        return uploaded_cache[fname]
+    def _stage_ref(fname: str, is_primary_subject: bool = False) -> tuple[str, Path]:
+        local_src = anchors_dir / fname
+        if is_primary_subject and use_face_crop and local_src.is_file():
+            local_src = _build_face_id_crop(local_src, face_cache_dir)
+        cache_key = str(local_src)
+        if cache_key not in uploaded_cache:
+            uploaded_cache[cache_key] = cc.upload_input(local_src, f"studio_refs_{project_dir.name}", cfg=CFG)
+        return uploaded_cache[cache_key], local_src
 
     log_dir = project_dir / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
@@ -340,12 +507,20 @@ def run_keyframes(project_dir: Path, force: bool = False):
         else:
             direct = None
             refs = [r for r in row.get("kf_refs", ["main.png"]) if (anchors_dir / r).is_file()] or ["main.png"]
-            uploaded_refs = [_stage_ref(r) for r in refs]
+            staged_pairs = [_stage_ref(r, is_primary_subject=(i == 0)) for i, r in enumerate(refs)]
+            uploaded_refs = [u for u, _ in staged_pairs]
+            staged_local_paths = [p for _, p in staged_pairs]
             if has_h3_image:
-                g, img_size = build_h3_image_graph(project_dir.name, sid, uploaded_refs, w, h, int(row["seed"]), row["kf_prompt"], meta.get("style", ""))
+                g, img_size = build_h3_image_graph(
+                    project_dir.name, sid, uploaded_refs, w, h, int(row["seed"]),
+                    row["kf_prompt"], meta.get("style", ""), wardrobe_lock=wardrobe_lock,
+                )
             else:
                 g = build_ref2va_still_graph(project_dir.name, sid, uploaded_refs, w, h, int(row["seed"]), row["kf_prompt"], meta.get("style", ""))
-            kf_hash = compute_kf_hash({"engine": kf_engine, "graph": g}, anchors_dir, refs)
+            ref_digests = {p.name: (_file_sha256(p) if p.is_file() else "missing") for p in staged_local_paths}
+            kf_hash = hashlib.sha256(
+                json.dumps({"engine": kf_engine, "graph": g, "ref_digests": ref_digests}, sort_keys=True, ensure_ascii=False).encode("utf-8")
+            ).hexdigest()
 
         prev_stamp = json.loads(stamp_file.read_text(encoding="utf-8")) if stamp_file.is_file() else {}
         if out_png.is_file() and not force and prev_stamp.get("hash") == kf_hash:

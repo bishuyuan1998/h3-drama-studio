@@ -530,26 +530,34 @@ _WARDROBE_STOPWORDS = {
     "with", "wearing", "wears", "from", "that", "this", "over", "under", "around", "their", "them",
     "they", "male", "female", "chinese", "person", "character", "young", "aged", "year", "years",
     "surface", "light", "fabric", "exact", "every", "shot", "reference", "photo", "draped", "neck",
-    "must", "strictly", "clothing", "outfit", "style", "look",
+    "must", "strictly", "clothing", "outfit", "style", "look", "dark", "soft", "warm", "cool",
+    "natural", "slightly", "worn", "visible", "skin", "hair", "eyes", "face", "head", "body",
 }
 _SUBJECT_RE = re.compile(
-    r"\b(?:he|she|his|her|him|man|woman|girl|boy|courier|person|people|character|face|eyes|head|torso|shoulder|hand|hands|arms|legs|silhouette)\b|<picture 1>",
+    r"\b(?:he|she|his|her|him|man|woman|girl|boy|courier|person|people|character|face|eyes|head|torso|shoulder|hand|hands|arms|legs|silhouette)\b|<picture 1>|<subject 1>",
     re.I,
 )
 
 
 def _inject_wardrobe_lock(kf_prompt: str, meta: dict) -> str:
-    """Ensure every character shot explicitly retains the locked English wardrobe so Ref2VA never reverts to <Picture 1>'s clothes."""
+    """Strictly front-load the locked English wardrobe into the high-attention first 75 words of kf_prompt."""
     wardrobe = str((meta.get("visual_bible") or {}).get("character_wardrobe_lock") or "").strip()
     if not wardrobe or not kf_prompt or not _SUBJECT_RE.search(kf_prompt):
         return kf_prompt
-    tokens = [w for w in re.findall(r"[a-z]{4,}", wardrobe.lower()) if w not in _WARDROBE_STOPWORDS]
-    kfl = kf_prompt.lower()
-    hits = sum(1 for tok in set(tokens) if tok in kfl)
-    if hits >= min(2, max(1, len(set(tokens)))):
+    tokens = sorted({w for w in re.findall(r"[a-z]{4,}", wardrobe.lower()) if w not in _WARDROBE_STOPWORDS})
+    if not tokens:
+        return kf_prompt
+    # Check coverage specifically in the HIGH-ATTENTION first 85 words (not buried at word 220!)
+    lead_text = " ".join(kf_prompt.split()[:85]).lower()
+    hits = sum(1 for tok in tokens if tok in lead_text)
+    if hits >= max(3, int(round(len(tokens) * 0.55))):
         return kf_prompt
     compact_lock = wardrobe[:240].rstrip(" .;,")
-    return f"Subject Outfit Lock: {compact_lock}. {kf_prompt}"
+    # Insert right after "<Subject 1> is the person in <Picture 1>." if present
+    m = re.match(r"^(<Subject\s*1>\s+is\s+the\s+person\s+in\s+<Picture\s*1>\.\s*)", kf_prompt, flags=re.I)
+    if m:
+        return f"{m.group(1)}Wearing {compact_lock}. {kf_prompt[m.end():].lstrip()}"
+    return f"Wearing {compact_lock}. {kf_prompt}"
 
 
 def _normalize_shot(
@@ -726,15 +734,10 @@ _REALISM_GROUNDING_RULES = (
 
 _EXHAUSTIVE_KF_SPEC = (
     "- `logic_note` (1 concise English sentence emitted BEFORE `kf_prompt`): Autonomous physical/spatial reasoning — state (a) true narrative intent of this beat, (b) screen left/right orientation & prop handedness from previous shot, and (c) physical cause leading into this Frame-0 state.\n"
-    "- `kf_prompt` (180-260 concrete positive English words, ONE dense fluent paragraph with NO line breaks and NO brackets): Follow MiniMax-H3-Image Official Multi-Reference Editing Spec (`MiniMax-H3-Image-PE`, 4MP ultra-sharp live-action photography):\n"
-    "  Part 1 (Subject Definition): Begin concisely with `<Subject 1> is the person in <Picture 1>.` (only when a person appears).\n"
-    "  Part 2 (Preservation & Change Relationship): Explicitly state that `<Subject 1>`'s exact facial identity, eyes, and bone structure from `<Picture 1>` are faithfully preserved while wardrobe, posture, framing, camera angle, practical lighting, and real-world environment are transformed into the target cinematic photograph.\n"
-    "  Part 3 (Fireworks Blossom Objective Visual Expansion): Unfold EVERY visible square inch of the 4MP frame in concrete positive photographic English:\n"
-    "    (1) Optical Framing & Composition: shot size, prime lens focal length (24mm/35mm/50mm/85mm), camera height/angle, depth-of-field plane, and exact subject screen placement (left/center/right third);\n"
-    "    (2) Tactile Wardrobe & Unretouched Human Detail: complete head-to-toe garments from `visual_bible.character_wardrobe_lock` (fabric weave, thickness, wrinkles, seam stitching, moisture/wear, footwear, accessories) plus visible natural skin pores, subtle facial lines, stray hair strands catching backlight, and authentic eye catchlights;\n"
-    "    (3) Grounded Frame-0 Pose & Hand Ergonomics: natural weight shift, shoulder/neck tension, exact finger/palm contact on props, authentic gaze direction, and restrained lived-in micro-expression;\n"
-    "    (4) Deep Layered Real-World Setting & Micro-Props: specific foreground framing elements, midground props from `props_lock` with real material patina/scratches/condensation, and deep background architectural/street/interior clutter;\n"
-    "    (5) Motivated Practical Lighting & Color Physics: exact visible or off-frame practical light fixtures (e.g., 2700K warm tungsten lamp vs 5600K cool rain-wet sodium/neon spill), directional shadow falloff, crisp contact shadows, specular reflections, atmospheric haze/steam/raindrops, and subtle 35mm film grain. Pure positive visual facts ONLY."
+    "- `kf_prompt` (160-220 concrete positive English words, ONE dense fluent paragraph with NO line breaks and NO brackets): Follow MiniMax-H3-Image Official Editing Spec (`MiniMax-H3-Image-PE`, 6-step CFG=1.0 — FRONT-LOAD THE USER'S EXACT WARDROBE & ACTION FIRST!):\n"
+    "  Part 1 (Words 1-55 — HIGHEST PRIORITY Subject + Exact Wardrobe + Core Action): Begin immediately with `<Subject 1> is the person in <Picture 1>.` followed IMMEDIATELY by the EXACT, LITERAL head-to-toe wardrobe from `visual_bible.character_wardrobe_lock` and `mandatory_user_constraints.character_look` (exact garment type, cut, color, fabric weave, fit, footwear, accessories — ZERO substitutions or omissions!) and `<Subject 1>`'s exact Frame-0 pose, hand/prop contact, and visible action.\n"
+    "  Part 2 (Words 56-135 — Optical Framing, Deep Setting & Micro-Props): State shot size, prime lens focal length (24mm/35mm/50mm/85mm), camera angle/height, screen placement, and multi-layered foreground/midground/background real-world setting with concrete props from `props_lock` and authentic surface wear.\n"
+    "  Part 3 (Words 136-220 — Motivated Lighting & Optical Material Realism): Specify exact practical light sources and Kelvin color temperatures, crisp contact shadows, specular reflections, atmospheric particles (steam/mist/raindrops), natural human skin pores, stray hairs, and organic 35mm film grain. Pure positive visual facts ONLY — NEVER bury or dilute the user's explicit wardrobe/scene requirements under generic filler."
 )
 
 _EXHAUSTIVE_VID_SPEC = (
@@ -916,6 +919,11 @@ def _expand_shot_batches(
                 "content": json.dumps({
                     "style": f"{style_key} ({style_en})",
                     "global_directives": global_directives,
+                    "mandatory_user_constraints": {
+                        "character_look": meta.get("character_look") or "",
+                        "scene_look": meta.get("scene_look") or "",
+                        "image_requirements": meta.get("image_requirements") or "",
+                    },
                     "visual_bible": visual_bible,
                     "default_sfx": scene_default_sfx,
                     "previous_shot_ending": prev_tail,
@@ -1222,16 +1230,18 @@ def enhance_all_shots_exhaustive(meta: dict, all_shots: list[dict], segments: li
             directive_texts.append(d_item)
     global_directives = "；".join(directive_texts) if directive_texts else "自然电影写实节奏，镜头语言丰富有层次"
 
-    vb = meta.get("visual_bible") or {}
-    if not all(vb.get(k) for k in _VISUAL_BIBLE_FIELDS):
-        seed_story = story_segs or [
-            {"type": "SCENE", "text": s.get("title", "") + ": " + (s.get("kf_prompt") or s.get("text") or "")[:120]}
+    # ALWAYS re-extract the 10-dimension Visual Bible from the latest story/character_look/scene_look/annotations
+    # so edited wardrobe or visual constraints NEVER get overridden by a stale cached visual_bible!
+    seed_story = story_segs or []
+    if not seed_story and meta.get("story"):
+        seed_story = [{"type": "SCENE", "text": str(meta["story"]).strip()}]
+    if not seed_story:
+        seed_story = [
+            {"type": "SCENE", "text": s.get("title", "") + ": " + (s.get("kf_prompt") or s.get("text") or "")[:140]}
             for s in all_shots[:8]
         ]
-        if not seed_story and meta.get("story"):
-            seed_story = [{"type": "SCENE", "text": meta["story"]}]
-        vb = extract_visual_bible(cfg, meta, seed_story, global_directives, style_key, style_en)
-        meta["visual_bible"] = vb
+    vb = extract_visual_bible(cfg, meta, seed_story, global_directives, style_key, style_en)
+    meta["visual_bible"] = vb
 
     if scene_default_sfx == "room_tone":
         scene_default_sfx = detect_sfx(
