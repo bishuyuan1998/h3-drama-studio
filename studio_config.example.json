@@ -1,0 +1,47 @@
+{
+  "compute_mode": "easycolab_cloud",
+  "easycolab": {
+    "auto_sync": true,
+    "server_url": "",
+    "comfy_url": "",
+    "comfy_username": "easycolab",
+    "comfy_password": "",
+    "api_key": "",
+    "preferred_gpu": "L4"
+  },
+  "comfy_root": "",
+  "comfy_url": "http://127.0.0.1:8188",
+  "ffmpeg": "ffmpeg",
+  "system_python": "python",
+  "voice_python": "python",
+  "minimax_site": "",
+  "qwen_tts_model": "",
+  "sfx_dir": "",
+  "fl2va_base_graph": "workflows/h3_fl2va_8step.json",
+  "sdxl_checkpoint": "sd_xl_turbo_1.0_fp16.safetensors",
+  "default_steps": 20,
+  "lora_8step": "minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors",
+  "cloud_lora_8step": "minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors",
+  "lora_4step": "minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors",
+  "cloud_defaults": {
+    "steps": 20,
+    "res_mode": "cloud_max",
+    "motion_strength": "dynamic",
+    "crf": 14,
+    "use_sol": false,
+    "disable_turbo_lora_at_high_steps": true
+  },
+  "llm": {
+    "backend": "auto",
+    "ollama_exe": "ollama",
+    "ollama_models_dir": "",
+    "ollama_url": "http://127.0.0.1:11434/api/chat",
+    "ollama_model": "qwen3.5:4b",
+    "openai_base_url_env": "OPENAI_BASE_URL",
+    "openai_api_key_env": "OPENAI_API_KEY",
+    "openai_model_env": "OPENAI_MODEL",
+    "openai_base_url": "",
+    "openai_model": "Qwen/Qwen3.8-27B",
+    "openai_api_key": ""
+  }
+}

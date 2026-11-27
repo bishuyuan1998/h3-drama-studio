@@ -1,0 +1,17 @@
+# ===== 短剧/短片提示词入口文件 =====
+# 修改下面各项后，运行：
+#   python run_studio.py --project demo_story --prompt-file prompt_input.txt --stage plan
+# 检查生成的 projects/demo_story/script_storyboard.md 和 storyboard.json 满意后，再运行：
+#   python run_studio.py --project demo_story --stage all --steps 8
+
+title: 深夜面馆的一碗热汤
+subtitle: 城市夜归人 · 本地 FL2VA 精修短片
+style: 写实中国都市深夜微电影，35mm ARRI Alexa 胶片质感，暖黄街灯与冷蓝夜色对比，真实生活烟火气
+target_shots: 8
+speaker: 林川
+character_dna: 二十八岁普通中国青年男演员现场同期声，普通话自然松弛、中低音带一丝温暖生活感，像深夜跟老友聊天，绝不播音腔。
+character_look: Ordinary relatable 28-year-old Chinese man with short black hair, wearing a dark navy casual jacket over a knit sweater, honest tired-yet-warm expression
+scene_look: Cozy late-night neighborhood noodle stall in a modern Chinese city, warm glowing lantern light, rising white steam from soup pots, quiet wet evening street outside
+
+---STORY---
+加班到十一点半，街上早就没什么行人了。推开巷口那家老面馆的玻璃门，一股带着葱花和牛骨香的热气扑面而来。老板话不多，手脚麻利地煮好一碗宽面，多卧了一个荷包蛋。吹开油花喝下第一口热汤的时候，一整天攒下来的委屈和疲惫，好像一下子就散了。生活总是忙忙碌碌，但只要还有一碗热乎饭等着你，明天就还能继续往前走。

@@ -1,0 +1,5 @@
+flask>=3.0.0
+numpy>=1.26.0
+pillow>=10.0.0
+soundfile>=0.12.1
+requests>=2.31.0
