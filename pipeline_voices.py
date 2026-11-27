@@ -35,14 +35,17 @@ def write_status(project_dir: Path, st: dict):
 
 
 def free_comfy_vram():
+    if CFG.get("compute_mode") == "easycolab_cloud":
+        return
     try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         req = urllib.request.Request(
             f"{CFG['comfy_url']}/free",
             data=json.dumps({"unload_models": True, "free_memory": True}).encode(),
             headers={"Content-Type": "application/json"},
         )
-        urllib.request.urlopen(req, timeout=5)
-        print("[OK] Freed ComfyUI VRAM before Qwen3-TTS.", flush=True)
+        opener.open(req, timeout=5)
+        print("[OK] Freed local ComfyUI VRAM before Qwen3-TTS.", flush=True)
     except Exception as e:
         print(f"[Note] ComfyUI free skipped: {e}", flush=True)
 

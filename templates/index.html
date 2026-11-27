@@ -338,7 +338,10 @@
           <input type="text" id="fStyle" style="margin-top:7px;" placeholder="补充画风（如：冷暖对比、35mm胶片颗粒、雨夜反光...）" />
         </div>
 
-        <div class="sec-label">参考图（角色 / 场景锚点）</div>
+        <div class="sec-label">
+          <span>参考图（角色 / 场景锚点）</span>
+          <button class="btn btn-xs btn-soft" id="btnFetchWebRefs" onclick="fetchWebRefs()" title="根据剧本与视觉圣经自动检索开源真实摄影图作为 ComfyUI &lt;Picture 2&gt;">🌐 联网找真实参考图</button>
+        </div>
         <div class="field">
           <div class="dropzone" id="dropzone" onclick="document.getElementById('fileInput').click()">
             点击或拖入参考图（首张自动设为 main.png；留空则自动本地生成）
@@ -355,6 +358,14 @@
 
       <!-- TAB 2 -->
       <div class="insp-body" id="inspParams" style="display:none;">
+        <div style="padding:10px 12px;border-radius:8px;background:var(--accent-dim);border:1px solid rgba(56,189,248,0.32);margin-bottom:12px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;">
+            <strong style="font-size:12px;color:var(--accent);" id="recProfileLabel">正在检测模型与显存推荐满配...</strong>
+            <button class="btn btn-xs btn-accent" onclick="applyRecommendedDefaults(true)">⚡ 一键拉满</button>
+          </div>
+          <div class="mono" style="font-size:11px;color:var(--text-2);" id="recKfEngine">关键帧引擎：自动探测中...</div>
+        </div>
+
         <div class="sec-label">智能时长与镜头规划</div>
         <div class="field">
           <label>时长决策模式</label>
@@ -390,6 +401,7 @@
               <option value="12">12 步 (细节增强)</option>
               <option value="16">16 步 (云端高精)</option>
               <option value="20" selected>20 步 (云端电影满配 · 去Turbo)</option>
+              <option value="24">24 步 (云端旗舰原生 · A100/G4)</option>
               <option value="28">28 步 (云端原生极致写实)</option>
             </select>
           </div>
@@ -426,9 +438,10 @@
           </div>
           <div class="field">
             <label>输出画质 CRF</label>
-            <input type="number" id="pCrf" min="12" max="24" value="14" />
+            <input type="number" id="pCrf" min="12" max="24" value="13" />
           </div>
         </div>
+        <label class="toggle-row"><span>扩写时自动联网找真实照片作参考 (&lt;Picture 2&gt;)</span><input type="checkbox" id="pAutoWebRefs" checked /></label>
         <label class="toggle-row"><span>启用 BlockSparseAttention (sol-attn 提速)</span><input type="checkbox" id="pSol" /></label>
         <label class="toggle-row"><span>高步数(≥20步)关闭 Turbo LoRA 跑原生满血 DiT</span><input type="checkbox" id="pDisableTurboHigh" checked /></label>
 
@@ -654,9 +667,11 @@ const FRAME_OPTIONS = [
   [107, "4.5s (107f 舒缓)"], [124, "5.2s (124f 长镜)"], [141, "5.9s (141f 超长)"], [158, "6.6s (158f 满帧)"]
 ];
 
-let activeStylePreset = "都市写实微电影";
+let activeStylePreset = "超写实纪录电影";
 let lastStatus = {};
 let wasRunning = false;
+let recommendedDefaults = null;
+let currentProjectHasCustomParams = false;
 
 function toast(msg) {
   const el = document.getElementById("toast");
@@ -729,7 +744,47 @@ async function refreshHealth() {
       ? `${r.gpu.name || "Colab GPU"} · ${vramStr}`
       : `GPU ${r.gpu.util}% · ${vramStr} · ${r.gpu.temp}°C`;
     document.getElementById("optStep4").textContent = r.lora4_available ? "4 步 (已就绪 · 2x提速)" : "4 步 (未安装 4步 LoRA)";
+    if (r.recommended_defaults) {
+      const firstInit = !recommendedDefaults;
+      recommendedDefaults = r.recommended_defaults;
+      const lbl = document.getElementById("recProfileLabel");
+      const kfe = document.getElementById("recKfEngine");
+      if (lbl) lbl.textContent = recommendedDefaults.profile_label || "已匹配推荐满配";
+      if (kfe) kfe.textContent = `关键帧引擎：${recommendedDefaults.kf_engine || "自动"} · 推荐 ${recommendedDefaults.res_mode} / ${recommendedDefaults.steps}步 / CRF ${recommendedDefaults.crf}`;
+      if (firstInit && !currentProjectHasCustomParams) {
+        applyRecommendedDefaults(false);
+      }
+    }
   } catch (e) {}
+}
+
+function applyRecommendedDefaults(showToast = false) {
+  if (!recommendedDefaults) {
+    if (showToast) toast("正在探测当前模型与显存，请稍候...");
+    return;
+  }
+  const rd = recommendedDefaults;
+  document.getElementById("pSteps").value = String(rd.steps ?? 20);
+  document.getElementById("pResMode").value = rd.res_mode || "cloud_max";
+  document.getElementById("pMotionStrength").value = rd.motion_strength || "realistic";
+  document.getElementById("pShift").value = rd.shift_video ?? 12.0;
+  document.getElementById("valShift").textContent = parseFloat(document.getElementById("pShift").value).toFixed(1);
+  document.getElementById("pCrf").value = rd.crf ?? 13;
+  document.getElementById("pSol").checked = Boolean(rd.use_sol);
+  document.getElementById("pDisableTurboHigh").checked = rd.disable_turbo_lora !== false;
+  document.getElementById("pAutoWebRefs").checked = rd.auto_web_refs !== false;
+  document.getElementById("pEnableSfx").checked = rd.enable_sfx !== false;
+  updateDurationUI();
+  if (showToast && currentStoryboard.length) {
+    const sizeMap = { cloud_max: [1344, 768], cloud_720p: [1280, 720], all_1152: [1152, 640], all_1024: [1024, 576] };
+    if (sizeMap[rd.res_mode]) {
+      currentStoryboard.forEach(s => { s.size = [...sizeMap[rd.res_mode]]; });
+      renderBoard();
+    }
+  }
+  if (showToast) {
+    toast(`已按当前模型自动拉满：${rd.profile_label} (${rd.steps}步 · CRF ${rd.crf})`);
+  }
 }
 
 async function syncEasyColab(showToast = false, reloadModal = false) {
@@ -801,6 +856,8 @@ async function loadProject(name) {
   const d = await fetch(`/api/projects/${encodeURIComponent(name)}`).then(x => x.json());
   const m = d.meta || {};
   const p = m.params || {};
+  currentProjectHasCustomParams = Boolean(m.params && Object.keys(m.params).length > 0);
+  const rd = recommendedDefaults || { steps: 20, res_mode: "cloud_max", motion_strength: "realistic", shift_video: 12, crf: 13, use_sol: false, disable_turbo_lora: true, auto_web_refs: true, enable_sfx: true };
   document.getElementById("fTitle").value = m.title || name;
   document.getElementById("fSubtitle").value = m.subtitle || "LOCAL FL2VA STUDIO";
   document.getElementById("fSpeaker").value = m.speaker || "主角";
@@ -814,16 +871,17 @@ async function loadProject(name) {
   activeStylePreset = m.style_preset || "超写实纪录电影";
 
   document.getElementById("pDurMode").value = p.duration_mode || "auto";
-  document.getElementById("pSteps").value = String(p.steps || 20);
-  document.getElementById("pResMode").value = p.res_mode || "cloud_max";
-  document.getElementById("pMotionStrength").value = p.motion_strength || "realistic";
-  document.getElementById("pShift").value = p.shift_video ?? 12;
+  document.getElementById("pSteps").value = String(p.steps ?? rd.steps ?? 20);
+  document.getElementById("pResMode").value = p.res_mode || rd.res_mode || "cloud_max";
+  document.getElementById("pMotionStrength").value = p.motion_strength || rd.motion_strength || "realistic";
+  document.getElementById("pShift").value = p.shift_video ?? rd.shift_video ?? 12;
   document.getElementById("valShift").textContent = parseFloat(document.getElementById("pShift").value).toFixed(1);
   document.getElementById("pSeed").value = p.base_seed ?? 500;
-  document.getElementById("pCrf").value = p.crf ?? 14;
-  document.getElementById("pSol").checked = Boolean(p.use_sol);
-  document.getElementById("pDisableTurboHigh").checked = p.disable_turbo_lora !== false;
-  document.getElementById("pEnableSfx").checked = p.enable_sfx !== false;
+  document.getElementById("pCrf").value = p.crf ?? rd.crf ?? 13;
+  document.getElementById("pAutoWebRefs").checked = p.auto_web_refs !== undefined ? Boolean(p.auto_web_refs) : (rd.auto_web_refs !== false);
+  document.getElementById("pSol").checked = p.use_sol !== undefined ? Boolean(p.use_sol) : Boolean(rd.use_sol);
+  document.getElementById("pDisableTurboHigh").checked = p.disable_turbo_lora !== undefined ? Boolean(p.disable_turbo_lora) : (rd.disable_turbo_lora !== false);
+  document.getElementById("pEnableSfx").checked = p.enable_sfx !== undefined ? Boolean(p.enable_sfx) : (rd.enable_sfx !== false);
   document.getElementById("pNativeAudio").checked = Boolean(p.use_native_audio);
   document.getElementById("pTtsTemp").value = p.tts_temp ?? 0.72;
   document.getElementById("valTtsTemp").textContent = parseFloat(document.getElementById("pTtsTemp").value).toFixed(2);
@@ -870,6 +928,28 @@ async function deleteAnchor(name) {
   loadProject(currentProject);
 }
 
+async function fetchWebRefs() {
+  const btn = document.getElementById("btnFetchWebRefs");
+  if (btn) { btn.disabled = true; btn.textContent = "检索真实图中..."; }
+  try {
+    const r = await fetch(`/api/projects/${encodeURIComponent(currentProject)}/fetch_web_refs`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ meta: collectMeta(), storyboard: currentStoryboard }),
+    }).then(x => x.json());
+    if (r.ok && r.web_refs && r.web_refs.length) {
+      if (Array.isArray(r.storyboard) && r.storyboard.length) currentStoryboard = r.storyboard;
+      await loadProject(currentProject);
+      toast(`已抓取 ${r.web_refs.length} 张真实实景摄影参考图并绑定至关键帧 (<Picture 2>)`);
+    } else {
+      toast("未检索到匹配的真实参考图，请先补充场景描述或执行智能解析");
+    }
+  } catch (e) {
+    toast("真实参考图检索失败：" + e);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "🌐 联网找真实参考图"; }
+  }
+}
+
 function collectMeta() {
   return {
     title: document.getElementById("fTitle").value.trim() || currentProject,
@@ -890,7 +970,8 @@ function collectMeta() {
       motion_strength: document.getElementById("pMotionStrength").value,
       shift_video: parseFloat(document.getElementById("pShift").value),
       base_seed: parseInt(document.getElementById("pSeed").value, 10) || 500,
-      crf: parseInt(document.getElementById("pCrf").value, 10) || 14,
+      crf: parseInt(document.getElementById("pCrf").value, 10) || 13,
+      auto_web_refs: document.getElementById("pAutoWebRefs").checked,
       use_sol: document.getElementById("pSol").checked,
       disable_turbo_lora: document.getElementById("pDisableTurboHigh").checked,
       enable_sfx: document.getElementById("pEnableSfx").checked,
@@ -998,11 +1079,16 @@ async function confirmAnnotationsToPlan() {
     }).then(x => x.json());
     if (r.ok) {
       currentStoryboard = r.storyboard || [];
-      renderAllViews();
+      if (r.web_refs && r.web_refs.length) {
+        await loadProject(currentProject);
+      } else {
+        renderAllViews();
+      }
       switchStageTab("board");
       const totalSec = currentStoryboard.reduce((acc, s) => acc + (s.frames || 90) / 24, 0);
       const chainCnt = currentStoryboard.filter(s => s.continuity === "chain").length;
-      toast(`已生成 ${currentStoryboard.length} 镜（约 ${totalSec.toFixed(0)}s，含 ${chainCnt} 处首尾帧无缝衔接）`);
+      const webRefTip = (r.web_refs && r.web_refs.length) ? `，已自动配 ${r.web_refs.length} 张真实参考图` : "";
+      toast(`已生成 ${currentStoryboard.length} 镜（约 ${totalSec.toFixed(0)}s，含 ${chainCnt} 处衔接${webRefTip}）`);
     }
   } finally {
     btn.disabled = false; btn.textContent = "确认标注 → 生成智能分镜";
@@ -1078,10 +1164,13 @@ function renderBoard() {
               ${idx > 0 ? `<button class="cont-btn ${isChain?'chain':''}" onclick="toggleContinuity(${idx})" title="切换：独立切镜 CUT vs 衔接上一镜最后一帧 CHAIN">${isChain ? '→ CHAIN 衔接上镜' : '✂ CUT 独立切镜'}</button>` : `<span class="cont-btn">首镜</span>`}
             </div>
             <div class="shot-controls">
-              <select onchange="currentStoryboard[${idx}].size=this.value==='1152x640'?[1152,640]:[1024,576]">
-                <option value="1024x576" ${s.size[0]===1024?'selected':''}>1024×576</option>
+              <select onchange="const p=this.value.split('x');currentStoryboard[${idx}].size=[parseInt(p[0],10),parseInt(p[1],10)]">
+                <option value="1344x768" ${s.size[0]===1344?'selected':''}>1344×768 (云端满配)</option>
+                <option value="1280x720" ${s.size[0]===1280?'selected':''}>1280×720 (720p)</option>
                 <option value="1152x640" ${s.size[0]===1152?'selected':''}>1152×640</option>
+                <option value="1024x576" ${s.size[0]===1024?'selected':''}>1024×576</option>
               </select>
+              ${(s.kf_refs || []).some(r => String(r).startsWith("web_ref_")) ? `<span class="cont-btn chain" title="已绑定真实实景参考图作为 ComfyUI &lt;Picture 2&gt;">🌐 实景参考</span>` : ""}
               <select onchange="currentStoryboard[${idx}].frames=parseInt(this.value,10)" title="单镜时长/帧数">
                 ${FRAME_OPTIONS.map(([f, lbl]) => `<option value="${f}" ${curFrames===f?'selected':''}>${lbl}</option>`).join("")}
               </select>
@@ -1198,7 +1287,7 @@ async function enhanceAllPrompts() {
   if (!currentStoryboard.length) { toast("请先生成分镜"); return; }
   const btn = document.getElementById("btnEnhanceAll");
   btn.disabled = true; btn.textContent = "深度增强中...";
-  toast("正在分批提炼 7 维视觉圣经并 100% 详尽重写全片提示词...");
+  toast("正在按 MiniMax-H3 官方规范爆竹式扩写全片提示词并检索真实参考图...");
   try {
     const r = await fetch(`/api/projects/${encodeURIComponent(currentProject)}/enhance_all_prompts`, {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -1206,9 +1295,14 @@ async function enhanceAllPrompts() {
     }).then(x => x.json());
     if (r.ok) {
       currentStoryboard = r.storyboard || currentStoryboard;
-      renderAllViews();
+      if (r.web_refs && r.web_refs.length) {
+        await loadProject(currentProject);
+      } else {
+        renderAllViews();
+      }
       switchStageTab("board");
-      toast(`已完成全片 ${currentStoryboard.length} 镜 7 维详尽增强 (${r.backend})`);
+      const webTip = (r.web_refs && r.web_refs.length) ? ` + ${r.web_refs.length} 张真实参考图` : "";
+      toast(`已完成全片 ${currentStoryboard.length} 镜 10 维爆竹绽放式扩写${webTip} (${r.backend})`);
     } else {
       toast("增强失败：" + (r.msg || ""));
     }

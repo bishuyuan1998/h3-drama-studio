@@ -99,9 +99,10 @@ def make_fl2va_graph(project_dir: Path, row: dict, vm: dict | None, params: dict
     steps = int(params.get("steps", CFG["default_steps"]))
     shift_video = float(params.get("shift_video", 12.0))
     use_sol = bool(params.get("use_sol", False))
-    res_mode = params.get("res_mode", "cloud_max" if CFG.get("compute_mode") == "easycolab_cloud" else "smart")
+    is_cloud = CFG.get("compute_mode") == "easycolab_cloud"
+    res_mode = params.get("res_mode", "cloud_max" if is_cloud else "smart")
 
-    if res_mode == "cloud_max":
+    if res_mode == "cloud_max" or (is_cloud and res_mode == "smart"):
         w, h = 1344, 768
     elif res_mode == "cloud_720p":
         w, h = 1280, 720
@@ -168,7 +169,20 @@ def make_fl2va_graph(project_dir: Path, row: dict, vm: dict | None, params: dict
 
     g["22"]["inputs"]["steps"] = steps
 
-    g["first_img"]["inputs"]["image"] = stage_hashed(first_frame_path, ns)
+    # Supersample 4MP/2K lossless keyframes smoothly down to exact target w×h for crisp FL2VA Frame-0 conditioning
+    upload_frame_path = first_frame_path
+    try:
+        with Image.open(first_frame_path) as im:
+            if im.size != (w, h):
+                im_rgb = im.convert("RGB").resize((w, h), Image.Resampling.LANCZOS)
+                stage_dir = project_dir / "keyframes" / "_staged"
+                stage_dir.mkdir(parents=True, exist_ok=True)
+                staged = stage_dir / f"{sid}_{w}x{h}.png"
+                im_rgb.save(staged)
+                upload_frame_path = staged
+    except Exception:
+        upload_frame_path = first_frame_path
+    g["first_img"]["inputs"]["image"] = stage_hashed(upload_frame_path, ns)
 
     ref_prefix = "For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced."
     motion_strength = str(params.get("motion_strength", "realistic")).lower()
@@ -527,8 +541,9 @@ def run_render_and_master(project_dir: Path, steps: int | None = None, force: bo
 
                 # Resolve first frame: CHAIN uses exact last frame of previous rendered shot!
                 w_target, h_target = row["size"]
-                rm = params.get("res_mode")
-                if rm == "cloud_max":
+                is_cloud = CFG.get("compute_mode") == "easycolab_cloud"
+                rm = params.get("res_mode", "cloud_max" if is_cloud else "smart")
+                if rm == "cloud_max" or (is_cloud and rm == "smart"):
                     w_target, h_target = 1344, 768
                 elif rm == "cloud_720p":
                     w_target, h_target = 1280, 720
@@ -570,15 +585,29 @@ def run_render_and_master(project_dir: Path, steps: int | None = None, force: bo
                     time.sleep(4)
 
                 t0 = time.monotonic()
-                pid = cc.enqueue(graph, cfg=CFG)
-                inflight_file.write_text(json.dumps({"shot_id": sid, "prompt_id": pid, "graph_hash": g_hash}), encoding="utf-8")
-                cont_tag = "CHAIN" if (idx > 1 and row.get("continuity") == "chain") else "CUT"
-                log(f"[{idx}/{len(storyboard)}] SUBMIT {sid} ({used_sz[0]}x{used_sz[1]} {used_f}f {cont_tag} steps={used_steps}) -> {pid}")
-                st["shot_states"][sid] = "running"
-                st.update(stage="render", state="running", current_shot=sid, current_prompt_id=pid, current_shot_started_epoch=time.time(), current_spec=f"{used_sz[0]}×{used_sz[1]} · {used_f}f · {cont_tag}")
-                save_st(st)
-
-                res = cc.wait_job(pid, timeout=2400, cfg=CFG)
+                res = None
+                last_render_err = None
+                pid = ""
+                for attempt in range(2):
+                    try:
+                        if attempt == 0 and idx == 1:
+                            cc.free_comfy_vram(CFG)
+                        pid = cc.enqueue(graph, cfg=CFG)
+                        inflight_file.write_text(json.dumps({"shot_id": sid, "prompt_id": pid, "graph_hash": g_hash}), encoding="utf-8")
+                        cont_tag = "CHAIN" if (idx > 1 and row.get("continuity") == "chain") else "CUT"
+                        log(f"[{idx}/{len(storyboard)}] SUBMIT {sid} ({used_sz[0]}x{used_sz[1]} {used_f}f {cont_tag} steps={used_steps}) -> {pid}")
+                        st["shot_states"][sid] = "running"
+                        st.update(stage="render", state="running", current_shot=sid, current_prompt_id=pid, current_shot_started_epoch=time.time(), current_spec=f"{used_sz[0]}×{used_sz[1]} · {used_f}f · {cont_tag}")
+                        save_st(st)
+                        res = cc.wait_job(pid, timeout=2400, cfg=CFG)
+                        break
+                    except Exception as exc:
+                        last_render_err = exc
+                        log(f"[{idx}/{len(storyboard)}] WARN {sid} attempt {attempt + 1} failed ({exc}); freeing VRAM & retrying...")
+                        cc.free_comfy_vram(CFG)
+                        time.sleep(3)
+                if res is None:
+                    raise RuntimeError(f"{sid} render failed after retry: {last_render_err}")
                 vids = cc.download_artifacts(res, ".mp4", cache_dir=shots_dir / "_dl", cfg=CFG)
                 if not vids:
                     raise RuntimeError(f"{sid}: no MP4 returned")
@@ -707,7 +736,16 @@ def run_render_and_master(project_dir: Path, steps: int | None = None, force: bo
             )
             (mw / "master_sub.ass").write_text(ass_hdr + "\n".join(ev) + "\n", encoding="utf-8-sig")
 
-        geom = "crop='trunc(min(iw,ih*16/9)/2)*2':'trunc(min(ih,iw*9/16)/2)*2',scale=1920:1080:flags=lanczos:param0=3,setsar=1"
+        is_cloud_master = CFG.get("compute_mode") == "easycolab_cloud"
+        cc.free_comfy_vram(CFG)
+        geom = (
+            "crop='trunc(min(iw,ih*16/9)/2)*2':'trunc(min(ih,iw*9/16)/2)*2',"
+            "scale=1920:1080:flags=lanczos:param0=3,unsharp=5:5:0.42:3:3:0.12,setsar=1"
+            if is_cloud_master
+            else "crop='trunc(min(iw,ih*16/9)/2)*2':'trunc(min(ih,iw*9/16)/2)*2',scale=1920:1080:flags=lanczos:param0=3,setsar=1"
+        )
+        master_crf = min(int(crf), 13) if is_cloud_master else int(crf)
+        master_preset = "slow" if is_cloud_master else "medium"
         inputs, filters = [], []
         for i, r in enumerate(timeline):
             inputs.extend(["-i", str(r["path"])])
@@ -724,7 +762,7 @@ def run_render_and_master(project_dir: Path, steps: int | None = None, force: bo
         subprocess.run(
             [FFMPEG, "-y", "-v", "error", *inputs, "-i", str(wav_out),
              "-filter_complex", ";".join(filters), "-map", "[out]", "-map", f"{len(timeline)}:a:0",
-             "-r", str(FPS), "-c:v", "libx264", "-preset", "medium", "-crf", str(crf),
+             "-r", str(FPS), "-c:v", "libx264", "-preset", master_preset, "-crf", str(master_crf),
              "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "256k", "-ar", str(RATE), "-movflags", "+faststart", str(out_mp4)],
             cwd=mw, check=True,
         )

@@ -80,23 +80,22 @@ def ensure_main_anchor(project_dir: Path, meta: dict):
 
 
 def _compute_h3_image_size(w: int, h: int) -> tuple[int, int]:
-    """Compute sharp ~2K area (multiple of 32) preserving aspect ratio for MiniMax-H3-Image."""
+    """Compute crisp ~4MP area (multiple of 32, MiniMax-H3-Image official 4MP-20MP sweet spot)."""
     ratio = (w / h) if (w and h) else (16.0 / 9.0)
     if ratio >= 1.55:
-        return (2048, 1152)
+        return (2688, 1504)
     if ratio <= 0.65:
-        return (1152, 2048)
-    target_area = 2048 * 1152
+        return (1504, 2688)
+    target_area = 2688 * 1504
     img_w = max(512, int(round(((target_area * ratio) ** 0.5) / 32.0)) * 32)
     img_h = max(512, int(round(((target_area / ratio) ** 0.5) / 32.0)) * 32)
     return (img_w, img_h)
 
 
 def build_h3_image_graph(proj_name: str, sid: str, uploaded_refs: list[str], w: int, h: int, seed: int, prompt: str, style: str):
-    """Official Comfy-Org MiniMax-H3-Image 6-step native CFG=1.0 reference-conditioned 2K PNG workflow."""
+    """Official Comfy-Org MiniMax-H3-Image 6-step native CFG=1.0 multi-reference 4MP PNG workflow."""
     img_w, img_h = _compute_h3_image_size(w, h)
     p_clean = (prompt or "").strip()
-    # Strip legacy negative-word tail that degrades CFG=1.0 MiniMax-H3-Image prompts
     for neg_pat in (
         "Strictly zero written text, zero subtitles, zero watermarks.",
         "Zero written text, zero subtitles, zero watermarks.",
@@ -107,18 +106,31 @@ def build_h3_image_graph(proj_name: str, sid: str, uploaded_refs: list[str], w: 
     style_en = style_clean if (style_clean and all(ord(c) < 128 for c in style_clean)) else ""
     style_tail = f" Photographic look: {style_en}." if style_en else ""
 
+    extra_ref_clause = ""
+    if len(uploaded_refs) >= 2:
+        extra_pics = ", ".join(f"<Picture {i}>" for i in range(2, len(uploaded_refs) + 1))
+        extra_ref_clause = (
+            f" Use {extra_pics} as real-world photographic reference for authentic environmental lighting physics, "
+            "architectural surface patina, natural color temperature, and tactile real-camera realism while keeping the scene layout faithful to the description."
+        )
+
     if "<subject 1>" in p_clean.lower() and "<picture 1>" in p_clean.lower():
-        full_prompt = f"{p_clean}{style_tail}"
-    else:
+        full_prompt = f"{p_clean}{extra_ref_clause}{style_tail}"
+    elif uploaded_refs:
         ref_intro = (
             "<Subject 1> is the person in <Picture 1>. "
             "<Subject 1>'s facial identity, bone structure, and likeness from <Picture 1> are preserved, "
             "while clothing, body posture, camera angle, lighting, and surrounding environment are fully transformed into the target scene. "
         )
         full_prompt = (
-            f"{ref_intro}{p_clean}{style_tail} "
-            "Shot as an authentic unretouched 35mm live-action film still with sharp optical focus, "
-            "natural human skin pores, crisp woven fabric textures, physically grounded shadows, and clean open framing."
+            f"{ref_intro}{p_clean}{extra_ref_clause}{style_tail} "
+            "Captured as an authentic unretouched 35mm live-action film photograph with tack-sharp optical focus, "
+            "natural human skin pores, crisp woven fabric textures, and physically grounded shadows."
+        )
+    else:
+        full_prompt = (
+            f"{p_clean}{style_tail} "
+            "Captured as an authentic unretouched 35mm live-action film photograph with tack-sharp optical focus and physically grounded shadows."
         )
 
     unet_name = cc.resolve_model_name(
@@ -360,8 +372,25 @@ def run_keyframes(project_dir: Path, force: bool = False):
             continue
 
         t0 = time.monotonic()
-        pid = cc.enqueue(g, cfg=CFG)
-        res = cc.wait_job(pid, timeout=600, cfg=CFG)
+        res = None
+        last_err = None
+        for attempt in range(2):
+            try:
+                pid = cc.enqueue(g, cfg=CFG)
+                res = cc.wait_job(pid, timeout=600, cfg=CFG)
+                break
+            except Exception as exc:
+                last_err = exc
+                print(f"  [Warn] {sid} keyframe attempt {attempt + 1} failed ({exc}), freeing VRAM & retrying...", flush=True)
+                cc.free_comfy_vram(CFG)
+                if has_h3_image and attempt == 0 and img_size[0] > 2048:
+                    # Graceful OOM fallback from 4MP to 2K if tight VRAM
+                    g["32"]["inputs"]["width"] = 2048 if w >= h else 1152
+                    g["32"]["inputs"]["height"] = 1152 if w >= h else 2048
+                    img_size = (g["32"]["inputs"]["width"], g["32"]["inputs"]["height"])
+                time.sleep(3)
+        if res is None:
+            raise RuntimeError(f"{sid} keyframe failed after retries: {last_err}")
         if has_h3_image:
             imgs = cc.download_artifacts(res, ".png", cache_dir=kf_dir / "_dl", cfg=CFG)
             if not imgs:
@@ -389,6 +418,8 @@ def run_keyframes(project_dir: Path, force: bool = False):
         st_file.write_text(json.dumps(st, ensure_ascii=False, indent=2), encoding="utf-8")
         print(f"  [{idx}/{len(storyboard)}] {sid}_first.png ({img_size[0]}x{img_size[1]}, {kf_engine}) DONE in {time.monotonic()-t0:.1f}s", flush=True)
 
+    # Free ComfyUI VRAM cleanly before downstream FL2VA video stage loads
+    cc.free_comfy_vram(CFG)
     st.update(state="stage_done", current_shot=None)
     st_file.write_text(json.dumps(st, ensure_ascii=False, indent=2), encoding="utf-8")
 

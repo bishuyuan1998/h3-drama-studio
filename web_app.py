@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import urllib.request
 from pathlib import Path
 from flask import Flask, jsonify, render_template, request, send_from_directory
@@ -20,11 +21,13 @@ sys.path.insert(0, str(STUDIO_ROOT))
 import cloud_comfy as cc
 import prompt_expander as pe
 import plan_script as ps
+import ref_retriever as rr
 
 app = Flask(__name__, template_folder=str(STUDIO_ROOT / "templates"))
 app.config["MAX_CONTENT_LENGTH"] = 50 * 1024 * 1024  # 50 MB upload cap
 
 ACTIVE_PROCS: dict[str, subprocess.Popen] = {}
+_MODEL_PROBE_CACHE: dict[str, tuple[float, bool, bool]] = {}
 
 
 def load_cfg() -> dict:
@@ -76,6 +79,130 @@ def is_proc_running(proj_name: str) -> tuple[bool, int | None]:
 @app.route("/")
 def index():
     return render_template("index.html")
+
+
+def _probe_comfy_capabilities(cfg: dict, mode: str, comfy_ok: bool) -> tuple[bool, bool]:
+    """30s-cached probe for (lora4_exists, has_h3_image) to keep /api/health snappy."""
+    active_url = cc.normalize_url((cfg.get("easycolab") or {}).get("comfy_url") or cfg.get("comfy_url") or "")
+    cache_key = f"{mode}:{active_url}:{comfy_ok}"
+    now = time.monotonic()
+    cached = _MODEL_PROBE_CACHE.get(cache_key)
+    if cached and (now - cached[0]) < 30.0:
+        return cached[1], cached[2]
+    if mode == "easycolab_cloud" and comfy_ok:
+        lora4_exists = cc.has_model("lora", "4step", cfg=cfg)
+        has_h3_image = cc.has_model("unet", "minimax_h3_image", cfg=cfg)
+    else:
+        comfy_root = Path(cfg.get("comfy_root") or "")
+        lora4_exists = (comfy_root / "models" / "loras" / cfg.get("lora_4step", "")).is_file() if comfy_root.is_dir() else False
+        has_h3_image = any((comfy_root / "models" / "diffusion_models").glob("*minimax_h3_image*")) if (comfy_root / "models" / "diffusion_models").is_dir() else False
+    _MODEL_PROBE_CACHE[cache_key] = (now, lora4_exists, has_h3_image)
+    return lora4_exists, has_h3_image
+
+
+def _compute_recommended_defaults(mode: str, gpu: dict, comfy_ok: bool, has_h3_image: bool) -> dict:
+    """Compute hardware- and model-aware maxed-out defaults for the workbench."""
+    vram_gb = float(gpu.get("vram_total") or 0) / 1024.0
+    gpu_name = str(gpu.get("name") or "")
+    kf_engine = "MiniMax-H3-Image 4MP (2688×1504)" if has_h3_image else "Ref2VA 高清关键帧"
+
+    if mode == "easycolab_cloud":
+        if vram_gb >= 38.0 or any(k in gpu_name.upper() for k in ("A100", "H100", "G4", "L40", "A6000")):
+            return {
+                "profile_id": "cloud_flagship",
+                "profile_label": f"云端旗舰显存满血拉满 ({gpu_name or 'A100/G4'})",
+                "kf_engine": kf_engine,
+                "res_mode": "cloud_max",
+                "steps": 24,
+                "motion_strength": "realistic",
+                "shift_video": 12.0,
+                "crf": 13,
+                "use_sol": False,
+                "disable_turbo_lora": True,
+                "auto_web_refs": True,
+                "enable_sfx": True,
+            }
+        return {
+            "profile_id": "cloud_l4_max",
+            "profile_label": f"云端 {gpu_name or 'L4'} 电影满配 (4MP关键帧 + 1344×768 原生20步)",
+            "kf_engine": kf_engine,
+            "res_mode": "cloud_max",
+            "steps": 20,
+            "motion_strength": "realistic",
+            "shift_video": 12.0,
+            "crf": 13,
+            "use_sol": False,
+            "disable_turbo_lora": True,
+            "auto_web_refs": True,
+            "enable_sfx": True,
+        }
+
+    if vram_gb >= 15.0:
+        return {
+            "profile_id": "local_high_vram",
+            "profile_label": f"本机大显存高清满配 ({gpu_name or f'{vram_gb:.0f}G'})",
+            "kf_engine": kf_engine,
+            "res_mode": "cloud_720p",
+            "steps": 12,
+            "motion_strength": "realistic",
+            "shift_video": 12.0,
+            "crf": 14,
+            "use_sol": False,
+            "disable_turbo_lora": False,
+            "auto_web_refs": True,
+            "enable_sfx": True,
+        }
+
+    return {
+        "profile_id": "local_8g_balanced",
+        "profile_label": f"本机轻量显存极限稳态 ({gpu_name or '8G GPU'})",
+        "kf_engine": kf_engine,
+        "res_mode": "smart",
+        "steps": 8,
+        "motion_strength": "realistic",
+        "shift_video": 12.0,
+        "crf": 15,
+        "use_sol": True,
+        "disable_turbo_lora": False,
+        "auto_web_refs": False,
+        "enable_sfx": True,
+    }
+
+
+def _attach_web_refs_if_enabled(proj_dir: Path, meta: dict, shots: list[dict], force: bool = False, custom_queries: list[str] | None = None) -> list[dict]:
+    """Fetch real-world open-license reference photographs and attach <Picture 2> to shots."""
+    params = meta.get("params") or {}
+    if not force and params.get("auto_web_refs") is False:
+        return []
+    vb = meta.get("visual_bible") or {}
+    queries = list(custom_queries or vb.get("ref_search_queries") or [])
+    if not queries:
+        seed_en = str(vb.get("setting_environment_lock") or meta.get("scene_look") or "").strip()
+        if seed_en:
+            words = re.findall(r"[A-Za-z][A-Za-z0-9\-]{2,}", seed_en)
+            if words:
+                queries = [" ".join(words[:6])]
+    if not queries:
+        return []
+    try:
+        refs = rr.fetch_real_references(proj_dir, queries, max_refs=2)
+    except Exception as e:
+        print(f"[WebRefs] Fetch failed safely: {e}", flush=True)
+        return []
+    if not refs:
+        return []
+    meta["web_refs"] = refs
+    primary = refs[0]["filename"]
+    for s in shots:
+        if s.get("kf_direct"):
+            continue
+        cur = [r for r in (s.get("kf_refs") or ["main.png"]) if not str(r).startswith("web_ref_")]
+        if not cur:
+            cur = ["main.png"]
+        if primary not in cur:
+            cur.append(primary)
+        s["kf_refs"] = cur
+    return refs
 
 
 @app.route("/api/health")
@@ -140,10 +267,8 @@ def api_health():
         except Exception:
             pass
 
-    if mode == "easycolab_cloud" and comfy_ok:
-        lora4_exists = cc.has_model("lora", "4step", cfg=cfg)
-    else:
-        lora4_exists = (Path(cfg["comfy_root"]) / "models" / "loras" / cfg["lora_4step"]).is_file()
+    lora4_exists, has_h3_image = _probe_comfy_capabilities(cfg, mode, comfy_ok)
+    recommended_defaults = _compute_recommended_defaults(mode, gpu, comfy_ok, has_h3_image)
 
     llm_models = pe.list_ollama_models(cfg)
     has_api = bool(cfg.get("llm", {}).get("openai_base_url") and (cfg.get("llm", {}).get("openai_api_key") or os.environ.get("OPENAI_API_KEY")))
@@ -169,6 +294,8 @@ def api_health():
         "queue_pending": q_pend,
         "gpu": gpu,
         "lora4_available": lora4_exists,
+        "has_h3_image": has_h3_image,
+        "recommended_defaults": recommended_defaults,
         "llm_ok": bool(llm_models or has_api),
         "llm_active": llm_active,
         "llm_models": llm_models,
@@ -464,10 +591,11 @@ def api_build_smart_storyboard(proj):
     segments = body.get("annotations") or body.get("segments") or []
     (d / "annotations.json").write_text(json.dumps(segments, ensure_ascii=False, indent=2), encoding="utf-8")
     shots, backend_used = pe.build_smart_storyboard_from_annotations(meta, segments)
+    web_refs = _attach_web_refs_if_enabled(d, meta, shots)
     (d / "project_meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
     (d / "storyboard.json").write_text(json.dumps(shots, ensure_ascii=False, indent=2), encoding="utf-8")
     ps.write_markdown_script(d, meta, shots, backend_used)
-    return jsonify({"ok": True, "backend": backend_used, "storyboard": shots, "meta": meta})
+    return jsonify({"ok": True, "backend": backend_used, "storyboard": shots, "meta": meta, "web_refs": web_refs})
 
 
 @app.route("/api/projects/<proj>/magic_plan", methods=["POST"])
@@ -509,10 +637,11 @@ def api_magic_plan(proj):
     elif res_mode == "all_1152":
         for s in shots:
             s["size"] = [1152, 640]
+    web_refs = _attach_web_refs_if_enabled(d, meta, shots)
     (d / "project_meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
     (d / "storyboard.json").write_text(json.dumps(shots, ensure_ascii=False, indent=2), encoding="utf-8")
     ps.write_markdown_script(d, meta, shots, backend_used)
-    return jsonify({"ok": True, "backend": backend_used, "storyboard": shots, "meta": meta})
+    return jsonify({"ok": True, "backend": backend_used, "storyboard": shots, "meta": meta, "web_refs": web_refs})
 
 
 def _load_directives(d: Path) -> list[str]:
@@ -550,13 +679,38 @@ def api_enhance_all_prompts(proj):
         return jsonify({"ok": False, "msg": "当前没有分镜可增强"}), 400
     try:
         enhanced, backend = pe.enhance_all_shots_exhaustive(meta, all_shots, segments)
+        web_refs = _attach_web_refs_if_enabled(d, meta, enhanced)
         meta.pop("_directives", None)
         (d / "project_meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
         (d / "storyboard.json").write_text(json.dumps(enhanced, ensure_ascii=False, indent=2), encoding="utf-8")
         ps.write_markdown_script(d, meta, enhanced, backend)
-        return jsonify({"ok": True, "storyboard": enhanced, "meta": meta, "backend": backend})
+        return jsonify({"ok": True, "storyboard": enhanced, "meta": meta, "backend": backend, "web_refs": web_refs})
     except Exception as e:
         return jsonify({"ok": False, "msg": str(e)}), 500
+
+
+@app.route("/api/projects/<proj>/fetch_web_refs", methods=["POST"])
+def api_fetch_web_refs(proj):
+    d = get_proj_dir(proj)
+    body = request.get_json(silent=True) or {}
+    saved_meta = json.loads((d / "project_meta.json").read_text(encoding="utf-8")) if (d / "project_meta.json").is_file() else {}
+    meta = {**saved_meta, **(body.get("meta") or {})}
+    shots = body.get("storyboard") or (json.loads((d / "storyboard.json").read_text(encoding="utf-8")) if (d / "storyboard.json").is_file() else [])
+    custom_q = body.get("queries")
+    if isinstance(custom_q, str) and custom_q.strip():
+        custom_q = [x.strip() for x in re.split(r"[;,\n]+", custom_q) if x.strip()]
+    if not custom_q and not ((meta.get("visual_bible") or {}).get("ref_search_queries")):
+        # Ask LLM to synthesize real-world photographic reference queries from story/scene
+        style_key = meta.get("style_preset", "超写实纪录电影")
+        style_en = pe.STYLE_PRESETS.get(style_key, pe.STYLE_PRESETS["超写实纪录电影"])["en"]
+        seed = [{"type": "SCENE", "text": meta.get("scene_look") or meta.get("story") or meta.get("title") or "cinematic scene"}]
+        vb = pe.extract_visual_bible(load_cfg(), meta, seed, meta.get("style") or "", style_key, style_en)
+        meta["visual_bible"] = vb
+    refs = _attach_web_refs_if_enabled(d, meta, shots, force=True, custom_queries=custom_q if isinstance(custom_q, list) else None)
+    (d / "project_meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    if shots:
+        (d / "storyboard.json").write_text(json.dumps(shots, ensure_ascii=False, indent=2), encoding="utf-8")
+    return jsonify({"ok": True, "web_refs": refs, "storyboard": shots, "meta": meta})
 
 
 @app.route("/api/projects/<proj>/ai_add_shot", methods=["POST"])
@@ -596,18 +750,14 @@ def api_run(proj):
     if running:
         return jsonify({"ok": False, "msg": f"该项目正在后台运行中 (PID={pid})，请等待或先停止。"}), 409
 
+    cfg = load_cfg()
     body = request.get_json(force=True)
     stage = body.get("stage", "all")
-    steps = int(body.get("steps", load_cfg().get("default_steps", 20)))
+    default_steps = cfg.get("default_steps", 20 if cfg.get("compute_mode") == "easycolab_cloud" else 8)
+    steps = int(body.get("steps") or default_steps)
     force = bool(body.get("force", False))
     only_shot = body.get("only_shot")
 
-    cfg = load_cfg()
-    def _res_py(v):
-        v = str(v or "").strip()
-        return sys.executable if (not v or v in ("python", "python3") or not Path(v).exists()) else v
-    sys_py = _res_py(cfg.get("system_python"))
-    voice_py = _res_py(cfg.get("voice_python"))
     log_dir = d / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
     run_log = log_dir / "web_run.log"

@@ -717,28 +717,33 @@ def _extract_directives_and_sfx(meta: dict, segments: list[dict]) -> tuple[list[
 
 
 _REALISM_GROUNDING_RULES = (
-    "OFFICIAL MINIMAX-H3 & MINIMAX-H3-IMAGE PROMPTING SPECIFICATION (CFG=1.0 POSITIVE-ONLY ENGINE):\n"
-    "- Positive Objective Visual Language ONLY: MiniMax-H3-Image and MiniMax-H3-FL2VA run CFG=1.0 with ConditioningZeroOut (no negative prompt branch). NEVER waste tokens on negative words ('no', 'zero', 'without', 'never', 'avoid', 'anti-') or vague hype adjectives ('stunning', 'beautiful', 'masterpiece'). State ONLY concrete, observable physical, optical, material, and acoustic facts that SHOULD appear.\n"
-    "- Full Logical Expansion: Read terse or short user instructions flexibly and substantively expand them into physically coherent, renderable reality — infer grounded spatial layout, practical light physics, realistic fabric/skin/surface wear, hand/prop contact, and cause-and-effect motion while faithfully honoring all explicit constraints.\n"
-    "- Live-Action Optical Truth: Describe authentic 35mm live-action film photography (ARRI Alexa / Cooke prime optics, natural focus falloff, organic grain, physically motivated practical light sources, real contact shadows, unretouched human skin pores, stray hairs, lived-in everyday environmental wear).\n"
+    "OFFICIAL MINIMAX-H3 & MINIMAX-H3-IMAGE PROMPTING SPECIFICATION (CFG=1.0 POSITIVE-ONLY ENGINE · FIREWORKS BLOSSOM EXPANSION):\n"
+    "- Fireworks Blossom Logical Expansion (爆竹烟花式逻辑绽放): Treat terse or brief user ideas as creative sparks that must blossom outward into hyper-detailed, physically coherent, museum-grade 35mm cinema reality. Fill EVERY logical gap — exact spatial architecture, foreground/midground/background depth layers, motivated practical light fixtures with Kelvin temperatures, micro-surface wear and patina, atmospheric air particles (steam, mist, dust motes, rain streaks), realistic fabric weave/creases/drape, unretouched human skin pores and stray hairs, authentic hand-prop ergonomics, and multi-beat cause-and-effect motion — while remaining 100% faithful to every explicit user requirement.\n"
+    "- Positive Objective Visual Language ONLY: MiniMax-H3-Image and MiniMax-H3-FL2VA run CFG=1.0 with ConditioningZeroOut (no negative prompt branch). NEVER waste tokens on negative words ('no', 'zero', 'without', 'never', 'avoid', 'anti-') or vague hype adjectives ('stunning', 'beautiful', 'masterpiece', 'hyperrealistic'). State ONLY concrete, observable physical, optical, material, and acoustic facts that SHOULD appear.\n"
+    "- Live-Action Optical Truth: Shoot every frame mentally through an ARRI Alexa Mini / vintage Cooke or Leica R prime lens (24mm/35mm/50mm/85mm), specifying exact depth of field, natural optical falloff, motivated practical key/fill/rim lighting, specular highlights on wet or worn surfaces, real contact shadows, and organic 35mm film grain.\n"
     "- Physical Biomechanics & Continuity: Every movement obeys gravity, weight transfer, momentum, and cloth/hair inertia. Maintain consistent screen left/right axis (180-deg rule), prop handedness, and locked wardrobe across consecutive shots."
 )
 
 _EXHAUSTIVE_KF_SPEC = (
     "- `logic_note` (1 concise English sentence emitted BEFORE `kf_prompt`): Autonomous physical/spatial reasoning — state (a) true narrative intent of this beat, (b) screen left/right orientation & prop handedness from previous shot, and (c) physical cause leading into this Frame-0 state.\n"
-    "- `kf_prompt` (140-220 concrete positive English words, ONE fluent paragraph with NO line breaks and NO brackets): Follow MiniMax-H3-Image Official Reference-Conditioned Editing Spec (`MiniMax-H3-Image-PE`):\n"
-    "  Part 1 (Subject Definition): Begin by concisely defining `<Subject 1> is the person in <Picture 1>.` (only when a person appears).\n"
-    "  Part 2 (Preservation & Change Relationship): Explicitly state that `<Subject 1>`'s facial identity and bone structure from `<Picture 1>` are preserved while clothing, body posture, camera angle, framing, lighting, and setting are transformed into the target scene.\n"
-    "  Part 3 (Exhaustive Objective Visual Expansion): Vividly expand EVERY visible element of the target frame in concrete positive English: (1) camera shot size, lens perspective (28mm/35mm/50mm/85mm), height, and subject left/center/right composition; (2) complete head-to-toe wardrobe from `visual_bible.character_wardrobe_lock` (exact garments, fabric weave, color, creases, footwear, accessories) + unretouched natural skin pores and stray hair; (3) grounded Frame-0 pose, weight distribution, exact hand/finger contact on props, natural gaze and visible expression; (4) multi-layered foreground/midground/background setting with lived-in surface wear, props from `props_lock`, and atmospheric particles; (5) physically motivated practical key/ambient lighting sources, Kelvin color contrast, true contact shadows, and surface reflections. Pure positive visual description — ZERO negative phrasing, ZERO abstract buzzwords."
+    "- `kf_prompt` (180-260 concrete positive English words, ONE dense fluent paragraph with NO line breaks and NO brackets): Follow MiniMax-H3-Image Official Multi-Reference Editing Spec (`MiniMax-H3-Image-PE`, 4MP ultra-sharp live-action photography):\n"
+    "  Part 1 (Subject Definition): Begin concisely with `<Subject 1> is the person in <Picture 1>.` (only when a person appears).\n"
+    "  Part 2 (Preservation & Change Relationship): Explicitly state that `<Subject 1>`'s exact facial identity, eyes, and bone structure from `<Picture 1>` are faithfully preserved while wardrobe, posture, framing, camera angle, practical lighting, and real-world environment are transformed into the target cinematic photograph.\n"
+    "  Part 3 (Fireworks Blossom Objective Visual Expansion): Unfold EVERY visible square inch of the 4MP frame in concrete positive photographic English:\n"
+    "    (1) Optical Framing & Composition: shot size, prime lens focal length (24mm/35mm/50mm/85mm), camera height/angle, depth-of-field plane, and exact subject screen placement (left/center/right third);\n"
+    "    (2) Tactile Wardrobe & Unretouched Human Detail: complete head-to-toe garments from `visual_bible.character_wardrobe_lock` (fabric weave, thickness, wrinkles, seam stitching, moisture/wear, footwear, accessories) plus visible natural skin pores, subtle facial lines, stray hair strands catching backlight, and authentic eye catchlights;\n"
+    "    (3) Grounded Frame-0 Pose & Hand Ergonomics: natural weight shift, shoulder/neck tension, exact finger/palm contact on props, authentic gaze direction, and restrained lived-in micro-expression;\n"
+    "    (4) Deep Layered Real-World Setting & Micro-Props: specific foreground framing elements, midground props from `props_lock` with real material patina/scratches/condensation, and deep background architectural/street/interior clutter;\n"
+    "    (5) Motivated Practical Lighting & Color Physics: exact visible or off-frame practical light fixtures (e.g., 2700K warm tungsten lamp vs 5600K cool rain-wet sodium/neon spill), directional shadow falloff, crisp contact shadows, specular reflections, atmospheric haze/steam/raindrops, and subtle 35mm film grain. Pure positive visual facts ONLY."
 )
 
 _EXHAUSTIVE_VID_SPEC = (
-    "`video_prompt` (120-190 concrete positive English words, ONE continuous fluent English timeline paragraph — NO pseudo-tags like `[Start 0.0s]` and NO negative words): Follow MiniMax-H3 Official Video Spec (`h3-prompt-writing / base-en.txt` I2VA mode) for a single unbroken take of `frames/24` seconds:\n"
-    "  1) First-Frame Anchor: Begin seamlessly from `<Picture 1>`, establishing the live-action framing, subject position, wardrobe, and environment.\n"
-    "  2) Action Onset -> Continuous Physical Development -> Observable Result/Reaction: Fit ONE physically plausible, logically expanded action arc obeying gravity, weight transfer, torso/limb biomechanics, hand grip pressure, cloth/hair inertia, natural eye blinks/breathing, and concrete physical environmental reactions.\n"
-    "  3) Official MiniMax-H3 Camera Motion Grammar (written naturally in-sentence using Motion Type + Amplitude + Speed): choose from `Push In`, `Pull Out`, `Zoom In`, `Zoom Out`, `Pan Left`, `Pan Right`, `Truck Left`, `Truck Right`, `Tilt Up`, `Tilt Down`, `Pedestal Up`, `Pedestal Down`, `Arc Shot`, `Tracking Shot`, `Static Shot`, `Shake Slightly`, `Shake Strongly`, `POV`, `Roll Clockwise`, `Roll Counterclockwise`, paired when meaningful with `with small amplitude` / `with large amplitude` and `at slow speed` / `at fast speed` (e.g., 'The camera pushes in with small amplitude at slow speed toward...').\n"
-    "  4) Synchronized Diegetic Sound: Weave concrete physical in-scene sounds (footsteps, cloth rustle, cup clink, wind brushing hair, breath) naturally into the action.\n"
-    "- `soundscape_en` (1-3 continuous positive English sentences): Official MiniMax-H3 `overall_soundscape` summarizing full-clip ambient environment, physical action acoustics, and non-verbal human sounds (never repeat dialogue here)."
+    "`video_prompt` (150-220 concrete positive English words, ONE continuous fluent English timeline paragraph — NO pseudo-tags like `[Start 0.0s]` and NO negative words): Follow MiniMax-H3 Official Video Spec (`h3-prompt-writing / base-en.txt` I2VA mode) for a single unbroken take of `frames/24` seconds:\n"
+    "  1) First-Frame Anchor: Begin seamlessly from `<Picture 1>`, confirming live-action framing, subject stance, wardrobe, and practical lighting.\n"
+    "  2) Multi-Beat Fireworks Blossom Action Arc: Unfold ONE physically plausible, logically expanded motion sequence from initial impulse -> main biomechanical action -> secondary physical reactions (cloth folds shifting, hair swaying, steam/water/dust reacting, fingers tightening or releasing, natural eye blinks, chest breath, subtle facial micro-shifts) -> grounded ending settle.\n"
+    "  3) Official MiniMax-H3 Camera Motion Grammar (written naturally in-sentence using Motion Type + Amplitude + Speed): choose from `Push In`, `Pull Out`, `Zoom In`, `Zoom Out`, `Pan Left`, `Pan Right`, `Truck Left`, `Truck Right`, `Tilt Up`, `Tilt Down`, `Pedestal Up`, `Pedestal Down`, `Arc Shot`, `Tracking Shot`, `Static Shot`, `Shake Slightly`, `Shake Strongly`, `POV`, `Roll Clockwise`, `Roll Counterclockwise`, paired with `with small amplitude` / `with large amplitude` and `at slow speed` / `at fast speed` (e.g., 'The camera pushes in with small amplitude at slow speed while maintaining sharp focus on...').\n"
+    "  4) Synchronized Diegetic Sound: Weave concrete physical in-scene acoustics (footsteps on wet stone, fabric rustle, ceramic clink, rain patter, quiet exhale) naturally into the visual timeline.\n"
+    "- `soundscape_en` (2-4 continuous positive English sentences): Official MiniMax-H3 `overall_soundscape` detailing room/outdoor ambient bed, physical action acoustics, and natural non-verbal human sounds (never repeat spoken dialogue here)."
 )
 
 _VISUAL_BIBLE_FIELDS = (
@@ -751,6 +756,7 @@ _VISUAL_BIBLE_FIELDS = (
     "camera_and_lighting_grammar",
     "continuity_anchors",
     "negative_avoid_en",
+    "ref_search_queries",
 )
 
 
@@ -784,20 +790,22 @@ def extract_visual_bible(
         "camera_and_lighting_grammar": f"{style_en}. {global_directives}".strip(),
         "continuity_anchors": "Maintain consistent facial bone structure from <Picture 1>, literal wardrobe items/colors/textures, and coherent lighting temperatures across all shots.",
         "negative_avoid_en": "Do not copy reference photo outfit, do not violate gravity or prop continuity, avoid teleportation/static freeze, zero CGI plastic sheen, zero written text or subtitles.",
+        "ref_search_queries": ["cinematic urban street night warm lantern photography", "realistic lived-in indoor room natural window lighting"],
     }
     messages = [
         {
             "role": "system",
             "content": (
                 "You are an acclaimed live-action film director's lead visual supervisor, continuity script supervisor & physics choreographer.\n"
-                "Autonomously reason through the user's Chinese input, character look, scene look, and global directives, and build an EXHAUSTIVE 9-dimension English Visual & Logic Bible so downstream image/video models understand the user's TRUE intent and render physically believable, logically coherent live-action cinema.\n"
+                "Autonomously reason through the user's Chinese input, character look, scene look, and global directives, and build an EXHAUSTIVE 10-dimension English Visual & Logic Bible so downstream image/video models blossom the user's seed into physically believable, logically coherent live-action cinema.\n"
                 f"{_REALISM_GROUNDING_RULES}\n"
                 "CRITICAL RULES:\n"
                 "- First determine what the user REALLY wants aesthetically, emotionally, and physically (`core_intent_and_subtext`), including anything implied between the lines.\n"
                 "- Establish explicit real-world physics, spatial axis, prop handedness, contact/gravity constraints, and practical light direction (`spatial_and_physics_rules`) so no shot contradicts the previous shot.\n"
                 "- NEVER omit or generalize distinctive colors, garments, accessories, textures, prop materials, or biomechanics.\n"
                 "- Break every action into `Cause -> Concrete Biomechanical Action -> Physical Environmental Consequence` in `action_choreography`.\n"
-                "Return ONLY JSON with ALL 9 keys:\n"
+                "- Provide 2 to 3 concrete English real-world photo search queries in `ref_search_queries` (3-6 concrete nouns/adjectives each, e.g. 'rainy Asian alley night streetlamp', 'old wooden noodle shop counter warm light', 'vintage brick courtyard morning mist') so the studio can fetch real open-license reference photographs of the environment, lighting, architecture, or materials for ComfyUI `<Picture 2>` multi-reference grounding.\n"
+                "Return ONLY JSON with ALL 10 keys:\n"
                 "{\n"
                 '  "core_intent_and_subtext": "Autonomous judgment of the user\'s true narrative/visual intent, mood, and unspoken physical implications.",\n'
                 '  "spatial_and_physics_rules": "Consistent screen left/right axis (180-deg rule), prop handedness, gravity/weight/momentum laws, and fixed practical light source directions.",\n'
@@ -807,7 +815,8 @@ def extract_visual_bible(
                 '  "action_choreography": ["Cause -> Literal biomechanical action (who + limb/torso/hand/head motion + speed/force/direction) -> Physical environmental consequence", "..."],\n'
                 '  "camera_and_lighting_grammar": "Lens focal lengths, camera heights/angles, movement energy, key/ambient practical contrast, 35mm film grain & color palette reflecting all directives.",\n'
                 '  "continuity_anchors": "Immutable visual invariants across all shots (identical garments, props, wet/dry state, architectural geography).",\n'
-                '  "negative_avoid_en": "Concrete visual, anatomical, continuity, and logic drifts to strictly avoid."\n'
+                '  "negative_avoid_en": "Concrete visual, anatomical, continuity, and logic drifts to strictly avoid.",\n'
+                '  "ref_search_queries": ["concise concrete English real-world photo query 1 (location/lighting/architecture)", "concise concrete English real-world photo query 2 (props/materials/atmosphere)"]\n'
                 "}"
             ),
         },
@@ -824,17 +833,23 @@ def extract_visual_bible(
             }, ensure_ascii=False),
         },
     ]
-    res, _ = _call_llm_json(cfg, messages, max_tokens=2600, temperature=0.32)
+    res, _ = _call_llm_json(cfg, messages, max_tokens=2800, temperature=0.35)
     if isinstance(res, dict) and (res.get("character_wardrobe_lock") or res.get("action_choreography")):
         ch = res.get("action_choreography")
         if not isinstance(ch, list) or not ch:
             ch = fallback["action_choreography"]
+        rq = res.get("ref_search_queries")
+        if isinstance(rq, str) and rq.strip():
+            rq = [x.strip() for x in re.split(r"[;,\n]+", rq) if x.strip()]
+        if not isinstance(rq, list) or not rq:
+            rq = fallback["ref_search_queries"]
         out = {
             k: str(res.get(k) or fallback[k]).strip()
             for k in _VISUAL_BIBLE_FIELDS
-            if k != "action_choreography"
+            if k not in ("action_choreography", "ref_search_queries")
         }
         out["action_choreography"] = [str(x).strip() for x in ch if str(x).strip()]
+        out["ref_search_queries"] = [str(x).strip() for x in rq if str(x).strip()][:3]
         return out
     return fallback
 
@@ -1080,8 +1095,6 @@ def _audit_storyboard_logic(
         kf_fix = str(patch.get("kf_fix") or "").strip()
         if len(kf_fix.split()) >= 45:
             kf_fix = _inject_wardrobe_lock(kf_fix, meta)
-            if "zero written text" not in kf_fix.lower() and "no text" not in kf_fix.lower():
-                kf_fix = kf_fix.rstrip(".") + ". Strictly zero written text, zero subtitles, zero watermarks."
             target["kf_prompt"] = kf_fix
         vid_fix = str(patch.get("vid_fix") or "").strip()
         if len(vid_fix.split()) >= 40:

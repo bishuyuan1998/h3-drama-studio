@@ -282,16 +282,32 @@ class ComfyClient:
             h.update(extra)
         return h
 
-    def request(self, path: str, data: dict | None = None, timeout: int = 25) -> dict:
+    def request(self, path: str, data: dict | None = None, timeout: int = 25, retries: int = 2) -> dict:
         body = None if data is None else json.dumps(data).encode("utf-8")
         headers = self._headers({"Content-Type": "application/json"} if body is not None else {})
-        req = urllib.request.Request(f"{self.base}{path}", data=body, headers=headers)
-        try:
-            with self.opener.open(req, timeout=timeout) as resp:
-                return json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace")
-            raise RuntimeError(f"ComfyUI HTTP {exc.code}: {detail[:300]}") from exc
+        can_retry = (data is None) or path.startswith("/free")
+        max_tries = (retries + 1) if can_retry else 1
+        last_exc: Exception | None = None
+        for attempt in range(max_tries):
+            req = urllib.request.Request(f"{self.base}{path}", data=body, headers=headers)
+            try:
+                with self.opener.open(req, timeout=timeout) as resp:
+                    raw = resp.read().decode("utf-8", errors="replace").strip()
+                    return json.loads(raw) if raw else {}
+            except urllib.error.HTTPError as exc:
+                detail = exc.read().decode("utf-8", errors="replace")
+                if exc.code in (429, 502, 503, 504) and attempt + 1 < max_tries:
+                    time.sleep(1.5 * (attempt + 1))
+                    last_exc = RuntimeError(f"ComfyUI HTTP {exc.code}: {detail[:300]}")
+                    continue
+                raise RuntimeError(f"ComfyUI HTTP {exc.code}: {detail[:300]}") from exc
+            except Exception as exc:
+                last_exc = exc
+                if attempt + 1 < max_tries:
+                    time.sleep(1.5 * (attempt + 1))
+                    continue
+                raise
+        raise RuntimeError(str(last_exc))
 
     def wait_ready(self, timeout: int = 180) -> dict:
         end = time.monotonic() + timeout
@@ -315,7 +331,7 @@ class ComfyClient:
         end = time.monotonic() + timeout
         while time.monotonic() < end:
             try:
-                history = self.request(f"/history/{prompt_id}", timeout=20)
+                history = self.request(f"/history/{prompt_id}", timeout=20, retries=1)
                 if prompt_id in history:
                     result = history[prompt_id]
                     status = result.get("status", {})
@@ -323,11 +339,14 @@ class ComfyClient:
                         raise RuntimeError(json.dumps(status, ensure_ascii=False))
                     if status.get("completed") or status.get("status_str") == "success":
                         return result
-            except RuntimeError:
-                raise
+            except RuntimeError as exc:
+                # Only abort on genuine ComfyUI execution error, NOT transient tunnel HTTP 502/503/504!
+                msg = str(exc)
+                if '"status_str": "error"' in msg or '"execution_error"' in msg:
+                    raise
             except Exception:
                 pass
-            time.sleep(1.5)
+            time.sleep(2.0)
         raise RuntimeError(f"任务等待超时 ({timeout}s): {prompt_id}")
 
     def upload_input(self, local_path: Path, subfolder: str) -> str:
@@ -365,13 +384,29 @@ class ComfyClient:
         payload = buf.getvalue()
 
         headers = self._headers({"Content-Type": f"multipart/form-data; boundary={boundary}"})
-        req = urllib.request.Request(f"{self.base}/upload/image", data=payload, headers=headers)
-        try:
-            with self.opener.open(req, timeout=120) as resp:
-                info = json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace")
-            raise RuntimeError(f"ComfyUI remote upload HTTP {exc.code}: {detail[:300]}") from exc
+        info = None
+        last_exc: Exception | None = None
+        for attempt in range(3):
+            req = urllib.request.Request(f"{self.base}/upload/image", data=payload, headers=headers)
+            try:
+                with self.opener.open(req, timeout=120) as resp:
+                    info = json.loads(resp.read().decode("utf-8"))
+                break
+            except urllib.error.HTTPError as exc:
+                detail = exc.read().decode("utf-8", errors="replace")
+                last_exc = RuntimeError(f"ComfyUI remote upload HTTP {exc.code}: {detail[:300]}")
+                if exc.code in (429, 502, 503, 504) and attempt < 2:
+                    time.sleep(2.0 * (attempt + 1))
+                    continue
+                raise last_exc from exc
+            except Exception as exc:
+                last_exc = exc
+                if attempt < 2:
+                    time.sleep(2.0 * (attempt + 1))
+                    continue
+                raise
+        if info is None:
+            raise RuntimeError(f"ComfyUI remote upload failed: {last_exc}")
 
         res_name = str(info.get("name") or hashed_name)
         res_sub = str(info.get("subfolder") or "").strip("/")
@@ -421,13 +456,26 @@ class ComfyClient:
             if dst.exists():
                 dst = out_dir / f"{uuid.uuid4().hex[:6]}_{safe_fn}"
             qs = urllib.parse.urlencode({"filename": fn, "subfolder": sub, "type": typ})
-            req = urllib.request.Request(f"{self.base}/view?{qs}", headers=self._headers())
-            with self.opener.open(req, timeout=300) as resp, dst.open("wb") as wf:
-                while True:
-                    chunk = resp.read(1 << 20)
-                    if not chunk:
-                        break
-                    wf.write(chunk)
+            last_dl_err: Exception | None = None
+            for attempt in range(3):
+                req = urllib.request.Request(f"{self.base}/view?{qs}", headers=self._headers())
+                try:
+                    with self.opener.open(req, timeout=300) as resp, dst.open("wb") as wf:
+                        while True:
+                            chunk = resp.read(1 << 20)
+                            if not chunk:
+                                break
+                            wf.write(chunk)
+                    last_dl_err = None
+                    break
+                except Exception as exc:
+                    last_dl_err = exc
+                    if attempt < 2:
+                        time.sleep(2.0 * (attempt + 1))
+                        continue
+                    raise
+            if last_dl_err:
+                raise last_dl_err
             found.append(dst)
 
         return found
@@ -540,6 +588,15 @@ def resolve_model_name(kind: str, preferred: list[str], fallback: str, cfg: dict
 
 def has_model(kind: str, substr: str, cfg: dict | None = None) -> bool:
     return get_client(cfg).has_model(kind, substr)
+
+
+def free_comfy_vram(cfg: dict | None = None, timeout: int = 15) -> bool:
+    """Ask ComfyUI (cloud or local) to unload cached models and release GPU VRAM cleanly."""
+    try:
+        get_client(cfg).request("/free", {"unload_models": True, "free_memory": True}, timeout=timeout, retries=1)
+        return True
+    except Exception:
+        return False
 
 
 def generate_cloud_image_via_easycolab(
