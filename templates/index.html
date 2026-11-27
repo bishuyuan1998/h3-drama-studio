@@ -306,7 +306,7 @@
       <button class="btn" onclick="openSettings()">模型/API 设置</button>
       <button class="btn" id="btnRestartTop" onclick="openRestartModal()">重新开始</button>
       <button class="btn btn-danger" id="btnStopTop" onclick="stopRun()" style="display:none;">停止运行</button>
-      <button class="btn btn-accent" id="btnRunAllTop" onclick="runStage('all')">一键出片</button>
+      <button class="btn btn-accent" id="btnRunAllTop" onclick="runStage('all')" title="全自动一键完成：语义解析 → 智能分镜 → 提示词增强 → 实景参考 → 配音 → 4MP关键帧 → 渲染成片">一键出片</button>
     </div>
   </header>
 
@@ -441,6 +441,7 @@
             <input type="number" id="pCrf" min="12" max="24" value="13" />
           </div>
         </div>
+        <label class="toggle-row"><span>一键出片自动包含全套提示词增强（无需手动点增强）</span><input type="checkbox" id="pAutoEnhanceOneClick" checked /></label>
         <label class="toggle-row"><span>人脸身份自动裁切锚点（只锁长相、防原图衣服串入）</span><input type="checkbox" id="pFaceCrop" checked /></label>
         <label class="toggle-row"><span>扩写时自动联网找真实照片作参考 (&lt;Picture 2&gt;)</span><input type="checkbox" id="pAutoWebRefs" checked /></label>
         <label class="toggle-row"><span>启用 BlockSparseAttention (sol-attn 提速)</span><input type="checkbox" id="pSol" /></label>
@@ -773,6 +774,7 @@ function applyRecommendedDefaults(showToast = false) {
   document.getElementById("pCrf").value = rd.crf ?? 13;
   document.getElementById("pSol").checked = Boolean(rd.use_sol);
   document.getElementById("pDisableTurboHigh").checked = rd.disable_turbo_lora !== false;
+  document.getElementById("pAutoEnhanceOneClick").checked = rd.auto_enhance_oneclick !== false;
   document.getElementById("pFaceCrop").checked = rd.face_crop_anchor !== false;
   document.getElementById("pAutoWebRefs").checked = rd.auto_web_refs !== false;
   document.getElementById("pEnableSfx").checked = rd.enable_sfx !== false;
@@ -880,6 +882,7 @@ async function loadProject(name) {
   document.getElementById("valShift").textContent = parseFloat(document.getElementById("pShift").value).toFixed(1);
   document.getElementById("pSeed").value = p.base_seed ?? 500;
   document.getElementById("pCrf").value = p.crf ?? rd.crf ?? 13;
+  document.getElementById("pAutoEnhanceOneClick").checked = p.auto_enhance_oneclick !== undefined ? Boolean(p.auto_enhance_oneclick) : (rd.auto_enhance_oneclick !== false);
   document.getElementById("pFaceCrop").checked = p.face_crop_anchor !== undefined ? Boolean(p.face_crop_anchor) : (rd.face_crop_anchor !== false);
   document.getElementById("pAutoWebRefs").checked = p.auto_web_refs !== undefined ? Boolean(p.auto_web_refs) : (rd.auto_web_refs !== false);
   document.getElementById("pSol").checked = p.use_sol !== undefined ? Boolean(p.use_sol) : Boolean(rd.use_sol);
@@ -974,6 +977,7 @@ function collectMeta() {
       shift_video: parseFloat(document.getElementById("pShift").value),
       base_seed: parseInt(document.getElementById("pSeed").value, 10) || 500,
       crf: parseInt(document.getElementById("pCrf").value, 10) || 13,
+      auto_enhance_oneclick: document.getElementById("pAutoEnhanceOneClick").checked,
       face_crop_anchor: document.getElementById("pFaceCrop").checked,
       auto_web_refs: document.getElementById("pAutoWebRefs").checked,
       use_sol: document.getElementById("pSol").checked,
@@ -1346,14 +1350,25 @@ async function saveStoryboard(silent) {
 }
 
 async function runStage(stage, onlyShot, forceOverride) {
-  if (!currentStoryboard.length) { toast("请先完成「① 智能解析文本」→「② 生成智能分镜」"); return; }
+  if (stage === "all") {
+    if (!currentStoryboard.length && !document.getElementById("fStory").value.trim()) {
+      toast("请先在左侧输入原始提示词或故事描述");
+      return;
+    }
+  } else if (!currentStoryboard.length) {
+    toast("请先完成「① 智能解析文本」→「② 生成智能分镜」（或直接点右上角「一键出片」全自动运行）");
+    return;
+  }
   await saveStoryboard(true);
   const steps = parseInt(document.getElementById("pSteps").value, 10);
   const r = await fetch(`/api/projects/${encodeURIComponent(currentProject)}/run`, {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ stage, steps, force: Boolean(forceOverride || onlyShot), only_shot: onlyShot || null }),
   }).then(x => x.json());
-  if (r.ok) { toast(`已启动 ${stage}${onlyShot ? ' ('+onlyShot+')' : ''} · PID ${r.pid}`); pollLogs(); }
+  if (r.ok) {
+    toast(stage === "all" ? `已启动全自动一键出片（含智能增强→关键帧→渲染成片）· PID ${r.pid}` : `已启动 ${stage}${onlyShot ? ' ('+onlyShot+')' : ''} · PID ${r.pid}`);
+    pollLogs();
+  }
   else { toast("启动失败: " + (r.msg || "")); }
 }
 
@@ -1438,7 +1453,7 @@ async function pollLogs() {
     if (currentAnnotations.length) document.getElementById("spAnalyze").classList.add("done");
     if (currentStoryboard.length) document.getElementById("spPlan").classList.add("done");
     if (r.running) {
-      const map = { voices: "spVoices", keyframes: "spKf", render: "spRender", master: "spMaster" };
+      const map = { prepare: "spPlan", voices: "spVoices", keyframes: "spKf", render: "spRender", master: "spMaster" };
       if (map[st.stage]) document.getElementById(map[st.stage]).classList.add("active");
     } else if (st.state === "completed") {
       ["spVoices","spKf","spRender"].forEach(id => document.getElementById(id).classList.add("done"));

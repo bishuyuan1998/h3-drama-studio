@@ -169,6 +169,45 @@ def unload_easycolab_models(cfg: dict, timeout: int = 15) -> list[str]:
     return unloaded
 
 
+def ensure_easycolab_llm_loaded(cfg: dict, model_id: str = "qwen38_27b_gguf", timeout: int = 180) -> bool:
+    """Ensure a cloud LLM (default Qwen3.8-27B) is loaded on EasyColab before 1-click prompt enhancement."""
+    ec = cfg.get("easycolab") or {}
+    base = normalize_url(ec.get("server_url") or "")
+    pwd = str(ec.get("comfy_password") or "")
+    if not base:
+        return False
+    st = query_easycolab_status(base, pwd, timeout=6)
+    if st and (st.get("any_model_loaded") or st.get("loaded_model_ids")):
+        return True
+    # Free ComfyUI VRAM first so cloud LLM fits comfortably on L4 22GB
+    free_comfy_vram(cfg, timeout=15)
+    time.sleep(1.5)
+    headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "User-Agent": "DramaStudio/2.0",
+    }
+    if pwd:
+        headers["Authorization"] = _basic_auth_header(ec.get("comfy_username") or "easycolab", pwd)
+    try:
+        req = urllib.request.Request(
+            f"{base}/minimax_api/load_model",
+            data=json.dumps({"model_id": model_id, "quantization": "Q4_K_M", "n_ctx": 32768}).encode("utf-8"),
+            headers=headers,
+        )
+        with _build_opener(base).open(req, timeout=30):
+            pass
+    except Exception:
+        return False
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        time.sleep(4.0)
+        st2 = query_easycolab_status(base, pwd, timeout=6)
+        if st2 and (st2.get("any_model_loaded") or st2.get("loaded_model_ids")):
+            return True
+    return False
+
+
 def sync_easycolab_into_cfg(cfg: dict, timeout: int = 4) -> tuple[dict, dict]:
     """Merge local EasyColab settings and live /minimax_api/status into studio_config dict.
 

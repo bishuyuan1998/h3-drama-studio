@@ -19,6 +19,7 @@ EXAMPLE_CONFIG_PATH = STUDIO_ROOT / "studio_config.example.json"
 
 sys.path.insert(0, str(STUDIO_ROOT))
 import cloud_comfy as cc
+import pipeline_prepare as pp
 import prompt_expander as pe
 import plan_script as ps
 import ref_retriever as rr
@@ -121,6 +122,7 @@ def _compute_recommended_defaults(mode: str, gpu: dict, comfy_ok: bool, has_h3_i
                 "disable_turbo_lora": True,
                 "face_crop_anchor": True,
                 "auto_web_refs": True,
+                "auto_enhance_oneclick": True,
                 "enable_sfx": True,
             }
         return {
@@ -136,6 +138,7 @@ def _compute_recommended_defaults(mode: str, gpu: dict, comfy_ok: bool, has_h3_i
             "disable_turbo_lora": True,
             "face_crop_anchor": True,
             "auto_web_refs": True,
+            "auto_enhance_oneclick": True,
             "enable_sfx": True,
         }
 
@@ -153,6 +156,7 @@ def _compute_recommended_defaults(mode: str, gpu: dict, comfy_ok: bool, has_h3_i
             "disable_turbo_lora": False,
             "face_crop_anchor": True,
             "auto_web_refs": True,
+            "auto_enhance_oneclick": True,
             "enable_sfx": True,
         }
 
@@ -169,6 +173,7 @@ def _compute_recommended_defaults(mode: str, gpu: dict, comfy_ok: bool, has_h3_i
         "disable_turbo_lora": False,
         "face_crop_anchor": True,
         "auto_web_refs": False,
+        "auto_enhance_oneclick": True,
         "enable_sfx": True,
     }
 
@@ -596,6 +601,7 @@ def api_build_smart_storyboard(proj):
     (d / "annotations.json").write_text(json.dumps(segments, ensure_ascii=False, indent=2), encoding="utf-8")
     shots, backend_used = pe.build_smart_storyboard_from_annotations(meta, segments)
     web_refs = _attach_web_refs_if_enabled(d, meta, shots)
+    meta["enhance_fingerprint"] = pp.compute_enhance_fingerprint(meta, segments, shots)
     (d / "project_meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
     (d / "storyboard.json").write_text(json.dumps(shots, ensure_ascii=False, indent=2), encoding="utf-8")
     ps.write_markdown_script(d, meta, shots, backend_used)
@@ -685,6 +691,7 @@ def api_enhance_all_prompts(proj):
         enhanced, backend = pe.enhance_all_shots_exhaustive(meta, all_shots, segments)
         web_refs = _attach_web_refs_if_enabled(d, meta, enhanced)
         meta.pop("_directives", None)
+        meta["enhance_fingerprint"] = pp.compute_enhance_fingerprint(meta, segments, enhanced)
         (d / "project_meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
         (d / "storyboard.json").write_text(json.dumps(enhanced, ensure_ascii=False, indent=2), encoding="utf-8")
         ps.write_markdown_script(d, meta, enhanced, backend)
@@ -775,6 +782,7 @@ def api_run(proj):
             f"root = {str(STUDIO_ROOT)!r}\n"
             f"pdir = {str(d)!r}\n"
             f"force = ['--force'] if {force!r} else []\n"
+            f"subprocess.run([py_sys, '-u', root + '/pipeline_prepare.py', '--project-dir', pdir, *force], check=True)\n"
             f"subprocess.run([py_vo, '-u', root + '/pipeline_voices.py', '--project-dir', pdir, *force], check=True)\n"
             f"subprocess.run([py_sys, '-u', root + '/pipeline_keyframes.py', '--project-dir', pdir, *force], check=True)\n"
             f"subprocess.run([py_sys, '-u', root + '/pipeline_render_master.py', '--project-dir', pdir, '--steps', str({steps}), *force], check=True)\n"
@@ -791,10 +799,10 @@ def api_run(proj):
     else:
         return jsonify({"ok": False, "msg": f"未知阶段: {stage}"}), 400
 
-    # Release local Ollama VRAM (and cloud co-resident LLM VRAM if running on L4) cleanly before TTS / Keyframes / FL2VA!
-    if stage in ("all", "voices", "keyframes", "render"):
+    # For stage=="all", pipeline_prepare.py uses cloud LLM first and then cleanly unloads it before media generation!
+    if stage in ("voices", "keyframes", "render"):
         pe.unload_ollama(cfg)
-    if stage in ("all", "keyframes", "render") and cfg.get("compute_mode") == "easycolab_cloud":
+    if stage in ("keyframes", "render") and cfg.get("compute_mode") == "easycolab_cloud":
         cc.unload_easycolab_models(cfg)
     if stage in ("all", "keyframes", "render") and not is_comfy_online(cfg):
         ensure_comfy_started(cfg)
