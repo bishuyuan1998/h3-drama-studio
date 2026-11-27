@@ -23,7 +23,7 @@ import plan_script as ps
 import prompt_expander as pe
 import ref_retriever as rr
 
-ENHANCE_SCHEMA_VERSION = "v4_strict_user_first_nowebref"
+ENHANCE_SCHEMA_VERSION = "v5_literal_anchor_additive_h3"
 
 
 def compute_enhance_fingerprint(meta: dict, annotations: list[dict], shots: list[dict]) -> str:

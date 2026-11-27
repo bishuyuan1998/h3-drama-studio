@@ -196,11 +196,11 @@ def make_fl2va_graph(project_dir: Path, row: dict, vm: dict | None, params: dict
         motion_directive = "Clear, expressive physical action and decisive camera movement preserving <Picture 1>'s exact face and wardrobe."
 
     quality_tail = "Authentic 35mm live-action footage with consistent lighting and natural textures."
-    motion = (row.get("video_prompt") or "").strip()
+    motion = re.sub(r"^\s*(?:\[Shot\s*\d+\]|\[Start[^\]]*\])\s*", "", (row.get("video_prompt") or "").strip(), flags=re.I).strip()
     amb_en = (
         (row.get("soundscape_en") or "").strip()
         or (row.get("ambient_prompt") or pe.SFX_CATALOG.get(row.get("sfx_type", "room_tone"), pe.SFX_CATALOG["room_tone"])[1]).strip()
-    )
+    ).rstrip(".")
     music_en = (row.get("music_en") or "N/A").strip() or "N/A"
     shot_prefix = "" if motion.lower().startswith("live-action") or motion.lower().startswith("cinematic") else "Live-action, cinematic, "
 

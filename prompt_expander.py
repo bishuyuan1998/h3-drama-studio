@@ -742,28 +742,30 @@ def _extract_directives_and_sfx(meta: dict, segments: list[dict]) -> tuple[list[
 
 
 _REALISM_GROUNDING_RULES = (
-    "STRICT USER-FIRST MINIMAX-H3 PROMPTING SPECIFICATION (CFG=1.0 POSITIVE-ONLY ENGINE):\n"
-    "- FAITHFULNESS ABOVE EVERYTHING (100% 忠于用户原文，严禁喧宾夺主): Translate and preserve EVERY explicit detail from `user_original_story` and `mandatory_user_constraints` (exact clothing, colors, materials, cut, pose, action, count of people, props, and location) LITERALLY and PROMINENTLY. NEVER soften, omit, replace, or override what the user wrote.\n"
-    "- ZERO UNSOLICITED INVENTION: Do NOT invent extra characters, random background clutter, unrelated objects, or new plot beats not present in the user's prompt. Keep supporting cinematography/lighting/texture concise (~20% of words) so the user's own elements command 80% of the model's attention.\n"
-    "- Positive Concrete Visual Language ONLY: MiniMax-H3-Image and MiniMax-H3-FL2VA run CFG=1.0 with ConditioningZeroOut (no negative prompt branch). Never use negative words ('no', 'zero', 'without', 'never', 'avoid') or empty hype words ('stunning', 'masterpiece'). Describe only concrete visible facts."
+    "STRICT ORIGINAL-MEANING LOCK + ADDITIVE-ONLY EXPANSION + OFFICIAL MINIMAX-H3 FORMAT (CFG=1.0 POSITIVE-ONLY ENGINE):\n"
+    "- RULE 1 — ORIGINAL-MEANING LOCK (原意锁定，绝不改写): Every concrete fact in `user_original_story`, `literal_facts_en`, `immutable_terms`, and `mandatory_user_constraints` (subjects, people count, exact wardrobe/colors/materials, pose, action, location, props, time/weather, mood) is IMMUTABLE. Preserve 100% of those facts literally — NEVER swap, soften, omit, or reinterpret the user's meaning.\n"
+    "- RULE 2 — ADDITIVE-ONLY EXPANSION (只增不改扩写): You MAY expand ONLY by adding non-conflicting cinematic craft details that support the user's exact scene — camera framing & prime lens focal length, physically motivated lighting consistent with the user's stated setting, natural fabric/skin/surface textures, and realistic motion physics. NEVER add unrequested characters, crowds, unrelated clutter objects, or new plot twists.\n"
+    "- RULE 3 — OFFICIAL MINIMAX-H3 POSITIVE-ONLY SYNTAX: Both MiniMax-H3-Image and MiniMax-H3-FL2VA run CFG=1.0 with ConditioningZeroOut (no negative prompt branch). Use ONLY concrete, positive, observable visual/optical/acoustic English. Never write negative phrasing ('no', 'zero', 'without', 'never', 'avoid', 'not') or vague hype adjectives ('stunning', 'masterpiece', 'hyperrealistic')."
 )
 
 _EXHAUSTIVE_KF_SPEC = (
-    "- `logic_note` (1 short English sentence): State the user's exact intent and Frame-0 state.\n"
-    "- `kf_prompt` (75-120 concrete positive English words, ONE tight fluent paragraph with NO line breaks and NO brackets): Follow MiniMax-H3-Image Official Spec (6-step CFG=1.0 — SHORT, SHARP, USER-FIRST):\n"
-    "  1) Words 1-65 (USER CORE): Start with `<Subject 1> is the person in <Picture 1>.` followed IMMEDIATELY by the EXACT head-to-toe outfit from `mandatory_user_constraints.character_look` / `user_original_story` / `visual_bible.character_wardrobe_lock` (exact garment, color, material, fit — zero substitutions!) plus the exact pose, expression, props, and action written by the user.\n"
-    "  2) Words 66-120 (FRAMING + FAITHFUL SETTING + CLEAN OPTICS): Camera shot size & prime lens (35mm/50mm/85mm), the exact setting described by the user (zero invented clutter), clean motivated lighting, natural skin/fabric texture, sharp focus."
+    "- `logic_note` (1 short English sentence): State the user's literal intent for this shot and its Frame-0 state.\n"
+    "- `kf_prompt` (85-135 concrete positive English words, ONE clean fluent paragraph — NO line breaks, NO brackets, NO negative words): Strictly follow Official MiniMax-H3-Image-PE Reference Editing Format:\n"
+    "  1) Words 1-65 (IMMUTABLE USER CORE): Start with `<Subject 1> is the person in <Picture 1>.` followed IMMEDIATELY by the user's EXACT literal outfit, subject appearance, pose, expression, props, and action from `user_original_story` / `immutable_terms` / `mandatory_user_constraints` (ZERO substitutions or omissions!).\n"
+    "  2) Words 66-135 (NON-CONFLICTING ADDITIVE CINEMATOGRAPHY): Shot size & prime lens (35mm/50mm/85mm), the user's exact setting with zero invented clutter, motivated natural lighting consistent with the scene, crisp optical focus, and authentic skin/fabric/surface material realism."
 )
 
 _EXHAUSTIVE_VID_SPEC = (
-    "`video_prompt` (65-110 concrete positive English words, ONE continuous fluent English timeline paragraph — NO pseudo-tags and NO negative words): Follow MiniMax-H3 Official Video Spec (`base-en.txt` I2VA mode) for `frames/24` seconds:\n"
-    "  1) Start seamlessly from `<Picture 1>`, preserving the user's exact subject, wardrobe, and setting.\n"
-    "  2) Execute the EXACT action and emotion written by the user with natural physical weight, cloth/hair inertia, and authentic expression — ZERO invented off-script plot beats.\n"
-    "  3) Official MiniMax-H3 Camera Motion Grammar (1 clear sentence): choose from `Push In`, `Pull Out`, `Zoom In`, `Zoom Out`, `Pan Left`, `Pan Right`, `Truck Left`, `Truck Right`, `Tilt Up`, `Tilt Down`, `Arc Shot`, `Tracking Shot`, `Static Shot`, `Shake Slightly` + amplitude/speed.\n"
-    "- `soundscape_en` (1-2 concise positive English sentences): Natural ambient and action sounds matching the scene."
+    "`video_prompt` (75-120 concrete positive English words, ONE continuous fluent English timeline paragraph — NO pseudo-tags like `[Shot 1]` or `[Start 0.0s]` and NO negative words): Strictly follow Official MiniMax-H3 Video Format (`base-en.txt` I2VA mode) for `frames/24` seconds:\n"
+    "  1) Start seamlessly from `<Picture 1>`, preserving the exact subject, wardrobe, and setting from the first frame.\n"
+    "  2) Execute ONLY the user's requested action and emotion with natural physical weight, cloth/hair inertia, and authentic expression — ZERO invented off-script plot beats.\n"
+    "  3) Official MiniMax-H3 3-Dim Camera Motion Grammar (1 clear natural sentence using Motion Type + Amplitude + Speed): choose from `Push In`, `Pull Out`, `Zoom In`, `Zoom Out`, `Pan Left`, `Pan Right`, `Truck Left`, `Truck Right`, `Tilt Up`, `Tilt Down`, `Pedestal Up`, `Pedestal Down`, `Arc Shot`, `Tracking Shot`, `Static Shot`, `Shake Slightly`, `Shake Strongly`, `POV`, `Roll Clockwise`, `Roll Counterclockwise`, paired with `with small amplitude` / `with large amplitude` and `at slow speed` / `at fast speed`.\n"
+    "- `soundscape_en` (1-2 concise positive English sentences for Official `overall_soundscape`): Natural ambient and physical action sounds matching the scene (never repeat spoken dialogue)."
 )
 
 _VISUAL_BIBLE_FIELDS = (
+    "literal_facts_en",
+    "immutable_terms",
     "core_intent_and_subtext",
     "spatial_and_physics_rules",
     "character_wardrobe_lock",
@@ -785,55 +787,54 @@ def extract_visual_bible(
     style_key: str,
     style_en: str,
 ) -> dict:
-    """Distill user intent into an exhaustive 9-dimension English Director Bible with physical & spatial reasoning."""
+    """Stage 1 (原意锁定): Build a strict 1:1 literal English anchor sheet from the user's original Chinese prompt."""
     fallback_actions = [
         str(s.get("text", "")).strip()
         for s in story_segs
         if s.get("type") in ("SCENE", "ACTION") and str(s.get("text", "")).strip()
     ]
+    raw_story = str(meta.get("story") or "").strip()
     fallback = {
-        "core_intent_and_subtext": "Honor the user's explicit visual story, character roles, and atmospheric mood faithfully with grounded real-world cinema logic.",
-        "spatial_and_physics_rules": "Maintain consistent left/right screen geography (180-degree rule), realistic human weight/gravity, accurate prop handedness, and consistent practical light direction across cuts.",
-        "character_wardrobe_lock": (
-            str(meta.get("character_look") or "").strip()
-            or "Infer exact head-to-toe age, hair, outerwear, inner layers, bottoms, footwear, and accessories from story; strictly override any reference photo outfit."
-        ),
-        "setting_environment_lock": (
-            str(meta.get("scene_look") or "").strip()
-            or "Infer exact architecture, surface textures, spatial depth layers, weather particles, and practical lighting temperatures from story."
-        ),
-        "props_lock": "Specify exact material, color, dimensions, finish, and spatial placement of every physical prop in the scene.",
-        "action_choreography": fallback_actions or ["Cause -> Grounded physical subject motion -> Clear physical environmental consequence."],
+        "literal_facts_en": raw_story or "Faithfully translate every explicit detail from the user's input without alteration.",
+        "immutable_terms": [],
+        "core_intent_and_subtext": "Preserve the user's exact original meaning literally without reinterpretation or added plot.",
+        "spatial_and_physics_rules": "Maintain consistent left/right screen geography, realistic gravity/weight, and consistent practical light direction across cuts.",
+        "character_wardrobe_lock": str(meta.get("character_look") or "").strip() or "Follow the user's exact described clothing and appearance literally.",
+        "setting_environment_lock": str(meta.get("scene_look") or "").strip() or "Follow the user's exact described setting and time/weather literally.",
+        "props_lock": "Include ONLY props explicitly stated or physically required by the user's prompt.",
+        "action_choreography": fallback_actions or ["Execute the user's exact described action cleanly."],
         "camera_and_lighting_grammar": f"{style_en}. {global_directives}".strip(),
-        "continuity_anchors": "Maintain consistent facial bone structure from <Picture 1>, literal wardrobe items/colors/textures, and coherent lighting temperatures across all shots.",
-        "negative_avoid_en": "Do not copy reference photo outfit, do not violate gravity or prop continuity, avoid teleportation/static freeze, zero CGI plastic sheen, zero written text or subtitles.",
-        "ref_search_queries": ["cinematic urban street night warm lantern photography", "realistic lived-in indoor room natural window lighting"],
+        "continuity_anchors": "Keep <Picture 1> facial identity and the user's exact clothing, props, and setting unchanged across shots.",
+        "negative_avoid_en": "Do not alter the user's original meaning, do not swap wardrobe or setting, do not invent extra characters or clutter.",
+        "ref_search_queries": [],
     }
     messages = [
         {
             "role": "system",
             "content": (
-                "You are an acclaimed live-action film director's lead visual supervisor, continuity script supervisor & physics choreographer.\n"
-                "Autonomously reason through the user's Chinese input, character look, scene look, and global directives, and build an EXHAUSTIVE 10-dimension English Visual & Logic Bible so downstream image/video models blossom the user's seed into physically believable, logically coherent live-action cinema.\n"
+                "You are a strict, literal bilingual cinematography translator performing Stage 1: ORIGINAL-MEANING LOCK (原意锁定).\n"
+                "Your ONLY job is to faithfully translate and lock EVERY concrete fact from the user's Chinese input into exact English so downstream shot expansion NEVER alters, softens, omits, or contradicts the user's original meaning.\n"
                 f"{_REALISM_GROUNDING_RULES}\n"
-                "CRITICAL RULES:\n"
-                "- First determine what the user REALLY wants aesthetically, emotionally, and physically (`core_intent_and_subtext`), including anything implied between the lines.\n"
-                "- Establish explicit real-world physics, spatial axis, prop handedness, contact/gravity constraints, and practical light direction (`spatial_and_physics_rules`) so no shot contradicts the previous shot.\n"
-                "- NEVER omit or generalize distinctive colors, garments, accessories, textures, prop materials, or biomechanics.\n"
-                "- Break every action into `Cause -> Concrete Biomechanical Action -> Physical Environmental Consequence` in `action_choreography`.\n"
-                "- Provide 2 to 3 concrete English real-world photo search queries in `ref_search_queries` (3-6 concrete nouns/adjectives each, e.g. 'rainy Asian alley night streetlamp', 'old wooden noodle shop counter warm light', 'vintage brick courtyard morning mist') so the studio can fetch real open-license reference photographs of the environment, lighting, architecture, or materials for ComfyUI `<Picture 2>` multi-reference grounding.\n"
-                "Return ONLY JSON with ALL 10 keys:\n"
+                "STRICT RULES:\n"
+                "1. `literal_facts_en`: Write a complete, exact 1:1 literal English translation of `user_original_story` + `character_look` + `scene_look` + `image_requirements`. ZERO embellishment, ZERO reinterpretation, ZERO omission.\n"
+                "2. `immutable_terms`: List 5-12 exact, concrete English phrases directly translated from the user's key requirements (exact outfit pieces, colors, materials, pose, props, location, subject actions) that MUST appear faithfully in downstream prompts.\n"
+                "3. `character_wardrobe_lock`: List ONLY the exact garments, colors, materials, footwear, hair, and accessories specified by the user. Do NOT invent extra clothing items or swap colors.\n"
+                "4. `setting_environment_lock` & `props_lock`: Translate ONLY the location, time, weather, and props explicitly stated by the user — NEVER invent random background clutter or extra people.\n"
+                "5. `action_choreography`: Translate the user's exact actions in chronological order — NEVER invent off-script subplots.\n"
+                "Return ONLY JSON with ALL keys:\n"
                 "{\n"
-                '  "core_intent_and_subtext": "Autonomous judgment of the user\'s true narrative/visual intent, mood, and unspoken physical implications.",\n'
-                '  "spatial_and_physics_rules": "Consistent screen left/right axis (180-deg rule), prop handedness, gravity/weight/momentum laws, and fixed practical light source directions.",\n'
-                '  "character_wardrobe_lock": "Head-to-toe English spec (count, age, ethnicity, hair length/texture/wetness, facial skin state, outerwear, inner layer, bottoms, footwear, accessories, exact colors, fabric finish/wear; strictly overrides <Picture 1> outfit).",\n'
-                '  "setting_environment_lock": "Architecture, floor/wall surface wear textures, foreground/midground/background depth layers, weather particles, practical light sources & Kelvin color contrast.",\n'
-                '  "props_lock": "Every key physical prop with exact material, color, size, wear finish, and resting/held position.",\n'
-                '  "action_choreography": ["Cause -> Literal biomechanical action (who + limb/torso/hand/head motion + speed/force/direction) -> Physical environmental consequence", "..."],\n'
-                '  "camera_and_lighting_grammar": "Lens focal lengths, camera heights/angles, movement energy, key/ambient practical contrast, 35mm film grain & color palette reflecting all directives.",\n'
-                '  "continuity_anchors": "Immutable visual invariants across all shots (identical garments, props, wet/dry state, architectural geography).",\n'
-                '  "negative_avoid_en": "Concrete visual, anatomical, continuity, and logic drifts to strictly avoid.",\n'
-                '  "ref_search_queries": ["concise concrete English real-world photo query 1 (location/lighting/architecture)", "concise concrete English real-world photo query 2 (props/materials/atmosphere)"]\n'
+                '  "literal_facts_en": "Exact 1:1 literal English translation of all user inputs (story + character_look + scene_look + image_requirements).",\n'
+                '  "immutable_terms": ["exact key English phrase 1", "exact key English phrase 2", "..."],\n'
+                '  "core_intent_and_subtext": "Concise 1-sentence statement of the user\'s literal intended scene and mood.",\n'
+                '  "spatial_and_physics_rules": "Consistent screen left/right axis, natural weight/gravity, and light direction matching the user\'s setting.",\n'
+                '  "character_wardrobe_lock": "ONLY the exact clothing, colors, materials, footwear, hair, and accessories specified by the user (plain English, no heading prefixes like Age:/Hair:/Face:).",\n'
+                '  "setting_environment_lock": "Exact setting, time of day, weather, and lighting explicitly described by the user.",\n'
+                '  "props_lock": "ONLY physical props explicitly mentioned or directly required by the user\'s actions.",\n'
+                '  "action_choreography": ["Exact user action beat 1", "Exact user action beat 2"],\n'
+                '  "camera_and_lighting_grammar": "Concise supporting lens, framing, and natural lighting polish matching style_preset without conflicting with user facts.",\n'
+                '  "continuity_anchors": "Exact clothing, props, and setting facts that stay locked across shots.",\n'
+                '  "negative_avoid_en": "Any drift from the user\'s literal clothing, setting, or actions.",\n'
+                '  "ref_search_queries": []\n'
                 "}"
             ),
         },
@@ -846,27 +847,31 @@ def extract_visual_bible(
                 "character_look": meta.get("character_look") or "",
                 "scene_look": meta.get("scene_look") or "",
                 "image_requirements": meta.get("image_requirements") or "",
-                "user_original_story": meta.get("story") or "",
+                "user_original_story": raw_story,
                 "story_segments": story_segs,
             }, ensure_ascii=False),
         },
     ]
-    res, _ = _call_llm_json(cfg, messages, max_tokens=2200, temperature=0.22)
-    if isinstance(res, dict) and (res.get("character_wardrobe_lock") or res.get("action_choreography")):
+    res, _ = _call_llm_json(cfg, messages, max_tokens=2000, temperature=0.15)
+    if isinstance(res, dict) and (res.get("literal_facts_en") or res.get("character_wardrobe_lock") or res.get("action_choreography")):
         ch = res.get("action_choreography")
         if not isinstance(ch, list) or not ch:
             ch = fallback["action_choreography"]
+        it = res.get("immutable_terms")
+        if isinstance(it, str) and it.strip():
+            it = [x.strip() for x in re.split(r"[;,\n]+", it) if x.strip()]
+        if not isinstance(it, list):
+            it = []
         rq = res.get("ref_search_queries")
-        if isinstance(rq, str) and rq.strip():
-            rq = [x.strip() for x in re.split(r"[;,\n]+", rq) if x.strip()]
-        if not isinstance(rq, list) or not rq:
-            rq = fallback["ref_search_queries"]
+        if not isinstance(rq, list):
+            rq = []
         out = {
             k: str(res.get(k) or fallback[k]).strip()
             for k in _VISUAL_BIBLE_FIELDS
-            if k not in ("action_choreography", "ref_search_queries")
+            if k not in ("action_choreography", "immutable_terms", "ref_search_queries")
         }
         out["action_choreography"] = [str(x).strip() for x in ch if str(x).strip()]
+        out["immutable_terms"] = [str(x).strip() for x in it if str(x).strip()][:12]
         out["ref_search_queries"] = [str(x).strip() for x in rq if str(x).strip()][:3]
         return out
     return fallback
@@ -953,6 +958,8 @@ def _expand_shot_batches(
                 "role": "user",
                 "content": json.dumps({
                     "user_original_story": meta.get("story") or "",
+                    "literal_facts_en": visual_bible.get("literal_facts_en") or "",
+                    "immutable_terms": visual_bible.get("immutable_terms") or [],
                     "mandatory_user_constraints": {
                         "character_look": meta.get("character_look") or "",
                         "scene_look": meta.get("scene_look") or "",
@@ -967,7 +974,7 @@ def _expand_shot_batches(
                 }, ensure_ascii=False),
             },
         ]
-        b_res, b_backend = _call_llm_json(cfg, exp_messages, max_tokens=3200, temperature=0.35)
+        b_res, b_backend = _call_llm_json(cfg, exp_messages, max_tokens=2800, temperature=0.22)
         b_shots = b_res.get("shots") if isinstance(b_res, dict) else (b_res if isinstance(b_res, list) else None)
 
         if isinstance(b_shots, list) and b_shots:
@@ -1053,15 +1060,17 @@ def _expand_long_storyboard_batched(
             "role": "user",
             "content": (
                 f"Title: {meta.get('title')}\nStyle: {style_key} ({style_en})\n"
+                f"Authoritative User Original Story (DO NOT ALTER ITS MEANING): {meta.get('story') or ''}\n"
+                f"Mandatory User Constraints: character_look={meta.get('character_look') or ''} | scene_look={meta.get('scene_look') or ''} | image_requirements={meta.get('image_requirements') or ''}\n"
                 f"Global Director Directives (apply across ALL shots, do NOT treat as story text): {global_directives}\n"
-                f"Visual Bible (MANDATORY 7-dimension English lock):\n{json.dumps(visual_bible, ensure_ascii=False, indent=2)}\n"
+                f"Literal Anchor Lock (IMMUTABLE FACTS):\n{json.dumps(visual_bible, ensure_ascii=False, indent=2)}\n"
                 f"Default Scene Ambience: {scene_default_sfx}\n"
                 f"Audio/SFX Cues: {json.dumps(sfx_segs, ensure_ascii=False)}\n\n"
                 f"Story Beats:\n{json.dumps(story_segs, ensure_ascii=False, indent=2)}"
             ),
         },
     ]
-    outline_res, backend = _call_llm_json(cfg, outline_messages, max_tokens=2800, temperature=0.58)
+    outline_res, backend = _call_llm_json(cfg, outline_messages, max_tokens=2400, temperature=0.28)
     beats = outline_res.get("beats") if isinstance(outline_res, dict) else (outline_res if isinstance(outline_res, list) else None)
     if not (isinstance(beats, list) and beats):
         return None, backend
@@ -1079,18 +1088,18 @@ def _audit_storyboard_logic(
     meta: dict,
     allow_structural_fix: bool = True,
 ) -> list[str]:
-    """Autonomous sequence-wide continuity, physical-feasibility, and spatial-logic auditor."""
-    if len(shots) < 2:
+    """Stage 3 (原文对照质检): Compare every expanded shot directly against the user's original Chinese prompt & MiniMax-H3 format."""
+    if not shots:
         return []
-    compact_seq = [
+    full_seq = [
         {
             "shot_id": s.get("shot_id"),
             "title": s.get("title"),
             "continuity": s.get("continuity"),
             "frames": s.get("frames"),
-            "logic_note": s.get("logic_note", ""),
-            "kf_prompt": str(s.get("kf_prompt", ""))[:260],
-            "video_prompt": str(s.get("video_prompt", ""))[:260],
+            "kf_prompt": str(s.get("kf_prompt", "")),
+            "video_prompt": str(s.get("video_prompt", "")),
+            "soundscape_en": str(s.get("soundscape_en", "")),
         }
         for s in shots
     ]
@@ -1098,27 +1107,33 @@ def _audit_storyboard_logic(
         {
             "role": "system",
             "content": (
-                "You are a ruthless film script supervisor & physics logic auditor reviewing a generated storyboard sequence.\n"
-                "Check EVERY shot against its neighbor and against `spatial_and_physics_rules` + `character_wardrobe_lock`:\n"
-                "1. Continuity (`cut` vs `chain`): ONLY allow `chain` when shot N begins from the EXACT SAME camera angle, framing, and visible subject as shot N-1's ending frame; switch broken `chain` to `cut`!\n"
-                "2. Physical Feasibility vs Duration (`frames` at 24fps): If `56f` (~2.3s) tries to pack complex multi-step actions, extend `frames` (90..141); if a brief insert/reaction has `141-158f`, tighten it.\n"
-                "3. Spatial / 180-deg / Hand / Wardrobe / Cause-Effect Contradictions: If a shot contradicts left/right orientation, prop handedness, cause-and-effect, or drops locked wardrobe, provide an upgraded complete English `kf_fix` (>=60 words) and/or `vid_fix` (>=50 words).\n"
-                "Only patch shots that actually have a real logic/physics defect; leave solid shots untouched.\n"
-                "Return ONLY JSON: {\"issues_fixed\": [\"short summary string\"], \"patches\": [{\"shot_id\": \"s02\", \"continuity\": \"cut\", \"frames\": 107, \"kf_fix\": \"\", \"vid_fix\": \"\"}]}"
+                "You are Stage 3: ORIGINAL-TEXT FIDELITY AUDITOR (原文对照质检) & MiniMax-H3 Format Validator.\n"
+                "Compare EVERY shot's `kf_prompt` and `video_prompt` DIRECTLY against `user_original_story`, `mandatory_user_constraints`, `literal_facts_en`, and `immutable_terms`:\n"
+                "1. ORIGINAL MEANING FIDELITY (HIGHEST PRIORITY): Did ANY shot alter the user's original meaning, change/omit requested clothing, change the location, alter the requested action, or invent unrequested people/clutter/plot? If YES, emit a corrected `kf_fix` (85-135 positive English words) and/or `vid_fix` (75-120 positive English words) that restores 100% of the user's exact meaning while keeping only non-conflicting optical/camera details.\n"
+                "2. OFFICIAL MINIMAX-H3 FORMAT CHECK (CFG=1.0 POSITIVE-ONLY): Ensure `kf_prompt` starts with `<Subject 1> is the person in <Picture 1>.` (when subject present), `video_prompt` has NO pseudo-tags (`[Shot 1]`, `[Start 0.0s]`) and includes a clear MiniMax-H3 camera motion phrase, and NEITHER uses negative words (`no`, `zero`, `without`, `never`, `avoid`).\n"
+                "3. CONTINUITY CHECK: Only allow `chain` when shot N starts from the exact same camera framing/subject as shot N-1's end frame.\n"
+                "4. DO NOT TOUCH FAITHFUL SHOTS: If a shot already faithfully matches the user's original meaning and MiniMax-H3 format, leave it UNCHANGED (omit it from `patches`)!\n"
+                "Return ONLY JSON: {\"issues_fixed\": [\"short Chinese or English audit note\"], \"patches\": [{\"shot_id\": \"s01\", \"continuity\": \"cut\", \"frames\": 107, \"kf_fix\": \"\", \"vid_fix\": \"\"}]}"
             ),
         },
         {
             "role": "user",
             "content": json.dumps({
-                "global_directives": global_directives,
-                "core_intent_and_subtext": visual_bible.get("core_intent_and_subtext", ""),
-                "spatial_and_physics_rules": visual_bible.get("spatial_and_physics_rules", ""),
+                "user_original_story": meta.get("story") or "",
+                "mandatory_user_constraints": {
+                    "character_look": meta.get("character_look") or "",
+                    "scene_look": meta.get("scene_look") or "",
+                    "image_requirements": meta.get("image_requirements") or "",
+                },
+                "literal_facts_en": visual_bible.get("literal_facts_en", ""),
+                "immutable_terms": visual_bible.get("immutable_terms", []),
                 "character_wardrobe_lock": visual_bible.get("character_wardrobe_lock", ""),
-                "sequence": compact_seq,
+                "global_directives": global_directives,
+                "sequence": full_seq,
             }, ensure_ascii=False),
         },
     ]
-    res, _ = _call_llm_json(cfg, messages, max_tokens=1800, temperature=0.25)
+    res, _ = _call_llm_json(cfg, messages, max_tokens=2200, temperature=0.15)
     if not isinstance(res, dict):
         return []
     shot_map = {s.get("shot_id"): s for s in shots}
@@ -1371,18 +1386,24 @@ def expand_single_shot(shot: dict, meta: dict, all_shots: list[dict] | None = No
         {
             "role": "user",
             "content": json.dumps({
+                "user_original_story": meta.get("story") or "",
+                "literal_facts_en": visual_bible.get("literal_facts_en") or "",
+                "immutable_terms": visual_bible.get("immutable_terms") or [],
+                "mandatory_user_constraints": {
+                    "character_look": meta.get("character_look") or "",
+                    "scene_look": meta.get("scene_look") or "",
+                    "image_requirements": meta.get("image_requirements") or "",
+                },
                 "style": f"{style_key} ({style_en})",
                 "global_directives": directives,
                 "visual_bible": visual_bible,
-                "character_look": meta.get("character_look"),
-                "scene_look": meta.get("scene_look"),
                 "previous_shot": prev_s,
                 "current_shot": shot,
                 "next_shot": next_s,
             }, ensure_ascii=False),
         },
     ]
-    res, backend = _call_llm_json(cfg, messages, max_tokens=2200, temperature=0.68)
+    res, backend = _call_llm_json(cfg, messages, max_tokens=2000, temperature=0.22)
     out = dict(shot)
     if isinstance(res, dict) and res.get("kf_prompt"):
         out["title"] = str(res.get("title") or out.get("title", ""))
