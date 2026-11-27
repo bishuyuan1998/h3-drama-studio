@@ -197,6 +197,8 @@ def make_fl2va_graph(project_dir: Path, row: dict, vm: dict | None, params: dict
 
     quality_tail = "Authentic 35mm live-action footage with consistent lighting and natural textures."
     motion = re.sub(r"^\s*(?:\[Shot\s*\d+\]|\[Start[^\]]*\])\s*", "", (row.get("video_prompt") or "").strip(), flags=re.I).strip()
+    if motion and motion[-1] not in ".!?":
+        motion += "."
     amb_en = (
         (row.get("soundscape_en") or "").strip()
         or (row.get("ambient_prompt") or pe.SFX_CATALOG.get(row.get("sfx_type", "room_tone"), pe.SFX_CATALOG["room_tone"])[1]).strip()

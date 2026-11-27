@@ -1137,7 +1137,10 @@ def _audit_storyboard_logic(
     if not isinstance(res, dict):
         return []
     shot_map = {s.get("shot_id"): s for s in shots}
-    issues = [str(x).strip() for x in (res.get("issues_fixed") or []) if str(x).strip()]
+    raw_issues = res.get("issues_fixed") or []
+    if isinstance(raw_issues, str):
+        raw_issues = [raw_issues]
+    issues = [str(x).strip() for x in raw_issues if str(x).strip()]
     for patch in res.get("patches") or []:
         if not isinstance(patch, dict):
             continue
