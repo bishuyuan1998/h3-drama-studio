@@ -275,17 +275,10 @@ def build_h3_image_graph(
 
     if uploaded_refs:
         body = _strip_leading_identity_boilerplate(p_clean)
-        if wardrobe_en:
-            ref_intro = (
-                f"<Subject 1> is the person in <Picture 1>. "
-                f"Keep <Subject 1>'s face from <Picture 1>; <Subject 1> is wearing {wardrobe_en}. "
-            )
-        else:
-            ref_intro = "<Subject 1> is the person in <Picture 1>. Keep <Subject 1>'s face from <Picture 1>. "
+        ref_intro = "<Subject 1> is the person in <Picture 1>. Keep ONLY <Subject 1>'s facial likeness from <Picture 1>. "
         full_prompt = f"{ref_intro}{body}{extra_ref_clause}{style_tail}"
     else:
-        wardrobe_lead = f"Wearing {wardrobe_en}. " if wardrobe_en else ""
-        full_prompt = f"{wardrobe_lead}{p_clean}{style_tail}"
+        full_prompt = f"{p_clean}{style_tail}"
 
     unet_name = cc.resolve_model_name(
         "unet",

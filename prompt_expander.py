@@ -539,25 +539,42 @@ _SUBJECT_RE = re.compile(
 )
 
 
+def _extract_clothing_clause(wardrobe: str) -> str:
+    """Extract only clean clothing/outfit text from visual_bible.character_wardrobe_lock without truncating mid-word."""
+    s = (wardrobe or "").strip()
+    if not s:
+        return ""
+    # Prefer explicit Outerwear/Clothing/Outfit section if the bible used structured headings
+    m = re.search(r"(?:Outerwear|Outfit|Clothing|Apparel|Garments?)\s*:\s*(.+)", s, flags=re.I | re.S)
+    if m:
+        s = m.group(1).strip()
+    s = re.sub(r"\s+", " ", s)
+    if len(s) > 220:
+        cut = s[:220]
+        last_sep = max(cut.rfind("."), cut.rfind(","), cut.rfind(";"), cut.rfind(" "))
+        s = (cut[:last_sep] if last_sep > 80 else cut).rstrip(" .,;:")
+    return s.rstrip(" .,;:")
+
+
 def _inject_wardrobe_lock(kf_prompt: str, meta: dict) -> str:
-    """Strictly front-load the locked English wardrobe into the high-attention first 75 words of kf_prompt."""
-    wardrobe = str((meta.get("visual_bible") or {}).get("character_wardrobe_lock") or "").strip()
-    if not wardrobe or not kf_prompt or not _SUBJECT_RE.search(kf_prompt):
+    """Only inject the clothing clause if kf_prompt's first 90 words truly omitted the locked clothing."""
+    wardrobe_raw = str((meta.get("visual_bible") or {}).get("character_wardrobe_lock") or "").strip()
+    if not wardrobe_raw or not kf_prompt or not _SUBJECT_RE.search(kf_prompt):
         return kf_prompt
-    tokens = sorted({w for w in re.findall(r"[a-z]{4,}", wardrobe.lower()) if w not in _WARDROBE_STOPWORDS})
+    clothing = _extract_clothing_clause(wardrobe_raw)
+    if not clothing:
+        return kf_prompt
+    tokens = sorted({w for w in re.findall(r"[a-z]{4,}", clothing.lower()) if w not in _WARDROBE_STOPWORDS})
     if not tokens:
         return kf_prompt
-    # Check coverage specifically in the HIGH-ATTENTION first 85 words (not buried at word 220!)
-    lead_text = " ".join(kf_prompt.split()[:85]).lower()
+    lead_text = " ".join(kf_prompt.split()[:95]).lower()
     hits = sum(1 for tok in tokens if tok in lead_text)
-    if hits >= max(3, int(round(len(tokens) * 0.55))):
+    if hits >= min(3, max(1, int(round(len(tokens) * 0.45)))):
         return kf_prompt
-    compact_lock = wardrobe[:240].rstrip(" .;,")
-    # Insert right after "<Subject 1> is the person in <Picture 1>." if present
     m = re.match(r"^(<Subject\s*1>\s+is\s+the\s+person\s+in\s+<Picture\s*1>\.\s*)", kf_prompt, flags=re.I)
     if m:
-        return f"{m.group(1)}Wearing {compact_lock}. {kf_prompt[m.end():].lstrip()}"
-    return f"Wearing {compact_lock}. {kf_prompt}"
+        return f"{m.group(1)}<Subject 1> wears {clothing}. {kf_prompt[m.end():].lstrip()}"
+    return f"<Subject 1> wears {clothing}. {kf_prompt}"
 
 
 def _normalize_shot(
