@@ -15,6 +15,7 @@ import re
 import shutil
 import subprocess
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -116,6 +117,38 @@ def snap_frames(f_or_sec: float, is_frames: bool = True) -> int:
     buckets = [56, 73, 90, 107, 124, 141, 158]
     target = float(f_or_sec) if is_frames else float(f_or_sec) * 24.0
     return min(buckets, key=lambda b: abs(b - target))
+
+
+def _suggest_adaptive_frames(idx: int, total: int, seg_type: str = "SCENE", text: str = "") -> int:
+    """Choose varied, physically realistic shot durations (2.3s–5.9s) instead of flat 90f."""
+    clean = (text or "").strip()
+    if seg_type in ("DIALOGUE", "NARRATION") and clean:
+        spoken_chars = len(re.findall(r"[\u4e00-\u9fffA-Za-z0-9]", clean))
+        return snap_frames(max(3.0, min(6.2, spoken_chars / 4.2 + 0.85)), is_frames=False)
+    if idx == 1:
+        return 107
+    if idx == total and total >= 3:
+        return 124
+    if seg_type == "SCENE":
+        return [107, 90, 124][(idx - 1) % 3]
+    if len(clean) >= 24:
+        return [107, 124][(idx - 1) % 2]
+    return [73, 107, 90, 124][(idx - 1) % 4]
+
+
+def _diversify_uniform_frames(shots: list[dict]) -> None:
+    """If an LLM returned identical frames across 3+ shots, vary non-spoken shots by beat role."""
+    if len(shots) < 3:
+        return
+    if len({int(s.get("frames") or 90) for s in shots}) > 1:
+        return
+    total = len(shots)
+    for i, s in enumerate(shots, 1):
+        txt = (s.get("text") or "").strip()
+        if txt and not s.get("is_vo"):
+            continue
+        seg_type = "NARRATION" if txt else ("SCENE" if i == 1 else "ACTION")
+        s["frames"] = _suggest_adaptive_frames(i, total, seg_type, txt or s.get("title", ""))
 
 
 # ==================== OLLAMA LIFECYCLE & VRAM HYGIENE ====================
@@ -233,6 +266,38 @@ def _is_easycolab_llm_loaded(cfg: dict, api_url: str) -> bool:
     return loaded
 
 
+def _parse_sse_lines(lines_iter) -> str:
+    """Accumulate OpenAI SSE `data:` delta content chunks until `[DONE]`."""
+    parts = []
+    for raw_line in lines_iter:
+        line = raw_line.decode("utf-8", errors="replace").strip() if isinstance(raw_line, (bytes, bytearray)) else str(raw_line).strip()
+        if not line or not line.startswith("data:"):
+            continue
+        payload_str = line[5:].strip()
+        if payload_str == "[DONE]":
+            break
+        try:
+            chunk = json.loads(payload_str)
+            delta = ((chunk.get("choices") or [{}])[0].get("delta") or {})
+            if delta.get("content"):
+                parts.append(str(delta["content"]))
+        except Exception:
+            pass
+    return "".join(parts)
+
+
+def _read_openai_response_text(resp) -> str:
+    """Read either an OpenAI SSE text/event-stream or a standard JSON chat completion."""
+    ctype = (resp.headers.get("Content-Type") or "").lower()
+    if "text/event-stream" in ctype:
+        return _parse_sse_lines(iter(resp.readline, b""))
+    raw = resp.read().decode("utf-8", errors="replace")
+    if raw.lstrip().startswith("data:"):
+        return _parse_sse_lines(raw.splitlines())
+    data = json.loads(raw)
+    return str((data.get("choices") or [{}])[0].get("message", {}).get("content") or "")
+
+
 def _call_llm_json(cfg: dict, messages: list[dict], max_tokens: int = 3500, temperature: float = 0.65) -> tuple[object | None, str]:
     llm = cfg.get("llm", {})
     backend = llm.get("backend", "auto")
@@ -263,34 +328,68 @@ def _call_llm_json(cfg: dict, messages: list[dict], max_tokens: int = 3500, temp
     if should_try_api and backend == "auto" and not _is_easycolab_llm_loaded(cfg, api_url):
         should_try_api = False
 
+    cloud_27b_active = bool(
+        should_try_api
+        and cfg.get("compute_mode") == "easycolab_cloud"
+        and _is_easycolab_llm_loaded(cfg, api_url)
+    )
+
     if should_try_api:
-        try:
-            url = api_url if api_url.endswith("/chat/completions") else f"{api_url}/chat/completions"
-            payload = {
+        url = api_url if api_url.endswith("/chat/completions") else f"{api_url}/chat/completions"
+        headers = {
+            "Content-Type": "application/json",
+            "Accept": "text/event-stream, application/json",
+            "Authorization": f"Bearer {api_key}",
+            "User-Agent": "DramaStudio/2.0",
+        }
+        payloads = [
+            {
                 "model": api_model,
                 "messages": messages,
                 "temperature": temperature,
                 "max_tokens": max_tokens,
+                "stream": True,
                 "enable_thinking": False,
+                "reasoning_effort": "none",
                 "response_format": {"type": "json_object"},
-            }
-            req = urllib.request.Request(
-                url,
-                data=json.dumps(payload).encode("utf-8"),
-                headers={
-                    "Content-Type": "application/json",
-                    "Authorization": f"Bearer {api_key}",
-                    "User-Agent": "DramaStudio/2.0",
-                },
-            )
-            with urllib.request.urlopen(req, timeout=180) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-            return _parse_json_obj(data["choices"][0]["message"]["content"]), f"api:{api_model}"
-        except Exception as e:
-            print(f"[LLM] OpenAI API failed: {e}", flush=True)
+            },
+            {
+                "model": api_model,
+                "messages": messages,
+                "temperature": temperature,
+                "max_tokens": max_tokens,
+                "stream": True,
+            },
+        ]
+        payload_idx = 0
+        transient_retries = 0
+        while payload_idx < len(payloads):
+            payload = payloads[payload_idx]
+            try:
+                req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers)
+                with urllib.request.urlopen(req, timeout=240) as resp:
+                    content_text = _read_openai_response_text(resp)
+                return _parse_json_obj(content_text), f"api:{api_model}"
+            except urllib.error.HTTPError as e:
+                print(f"[LLM] OpenAI API failed (payload {payload_idx + 1}, HTTP {e.code}): {e}", flush=True)
+                if e.code in (400, 422) and payload_idx == 0:
+                    payload_idx += 1
+                    continue
+                if e.code in (502, 503, 504) and transient_retries < 1:
+                    transient_retries += 1
+                    time.sleep(2.0)
+                    continue
+                break
+            except Exception as e:
+                print(f"[LLM] OpenAI API failed: {e}", flush=True)
+                if transient_retries < 1:
+                    transient_retries += 1
+                    time.sleep(2.0)
+                    continue
+                break
 
-    # 2. Local Ollama (auto-start + auto-resolve installed model!)
-    if backend in ("auto", "ollama"):
+    # 2. Local Ollama (only when explicitly requested OR cloud 27B is NOT active)
+    if backend == "ollama" or (backend == "auto" and not cloud_27b_active):
         ok, resolved_model = ensure_ollama_ready(cfg)
         if ok:
             try:
@@ -314,6 +413,8 @@ def _call_llm_json(cfg: dict, messages: list[dict], max_tokens: int = 3500, temp
                 return _parse_json_obj(data.get("message", {}).get("content", "")), f"ollama:{resolved_model}"
             except Exception as e:
                 print(f"[LLM] Ollama ({resolved_model}) failed: {e}", flush=True)
+    elif cloud_27b_active:
+        print("[LLM] Cloud 27B active — skipping local Ollama fallback to keep local GPU idle.", flush=True)
 
     return None, "offline_fallback"
 
@@ -789,11 +890,12 @@ def _expand_shot_batches(
             f"{_REALISM_GROUNDING_RULES}\n"
             f"You will receive {len(chunk)} items in `items_to_expand`. You MUST return EXACTLY {len(chunk)} complete objects in `shots`, and EVERY object MUST contain non-empty `logic_note`, `kf_prompt`, AND `video_prompt`!\n"
             "Rules for EVERY item:\n"
-            "- Keep `shot_id`, `size`, `continuity`, `frames`, `sfx_type`, `is_vo`, `speaker`, `text` (`title` MUST be concise Chinese 4-10 chars; NEVER alter or invent `text`!);\n"
+            "- Keep `shot_id`, `size`, `continuity`, `sfx_type`, `is_vo`, `speaker`, `text` (`title` MUST be concise Chinese 4-10 chars; NEVER alter or invent `text`!);\n"
+            "- ADAPTIVE `frames` (24fps): choose the real duration matching this shot's physics from [56, 73, 90, 107, 124, 141, 158] (56-73f quick insert/reaction, 90f standard beat, 107-124f full physical action/establishing, 141-158f extended continuous take) — vary pacing across shots instead of leaving every shot at 90;\n"
             f"{_EXHAUSTIVE_KF_SPEC}\n"
             f"- {_EXHAUSTIVE_VID_SPEC}\n"
             "Strictly enforce ALL 9 `visual_bible` locks (especially `core_intent_and_subtext` & `spatial_and_physics_rules`) and all `global_directives` across EVERY shot. NEVER repeat identical phrasing across consecutive shots!\n"
-            "Return ONLY JSON: {\"shots\": [{\"shot_id\":\"...\",\"title\":\"简短中文镜名\",\"size\":[1024,576],\"continuity\":\"cut\",\"frames\":90,\"sfx_type\":\"...\",\"is_vo\":true,\"speaker\":\"\",\"text\":\"\",\"logic_note\":\"...\",\"kf_prompt\":\"...\",\"video_prompt\":\"...\"}]}"
+            "Return ONLY JSON: {\"shots\": [{\"shot_id\":\"...\",\"title\":\"简短中文镜名\",\"size\":[1024,576],\"continuity\":\"cut\",\"frames\":107,\"sfx_type\":\"...\",\"is_vo\":true,\"speaker\":\"\",\"text\":\"\",\"logic_note\":\"...\",\"kf_prompt\":\"...\",\"video_prompt\":\"...\"}]}"
         )
         exp_messages = [
             {"role": "system", "content": sys_prompt},
@@ -827,12 +929,16 @@ def _expand_shot_batches(
                         merged["kf_prompt"] = str(gen["kf_prompt"]).strip()
                     if gen.get("video_prompt"):
                         merged["video_prompt"] = str(gen["video_prompt"]).strip()
+                    if gen.get("frames") is not None:
+                        merged["frames"] = _parse_frames_safe(gen.get("frames"), default=int(merged.get("frames") or 90))
                     if gen.get("sfx_type") in SFX_CATALOG and gen.get("sfx_type") not in ("auto", "none", "room_tone"):
                         merged["sfx_type"] = gen["sfx_type"]
                 else:
                     for k in ("title", "logic_note", "kf_prompt", "video_prompt", "sfx_type"):
                         if gen.get(k):
                             merged[k] = gen[k]
+                    if gen.get("frames") is not None:
+                        merged["frames"] = _parse_frames_safe(gen.get("frames"), default=int(merged.get("frames") or 90))
                 _fill_missing_prompts(merged)
                 all_out.append(merged)
         else:
@@ -1019,6 +1125,7 @@ def build_smart_storyboard_from_annotations(meta: dict, segments: list[dict]) ->
             shots = [_normalize_shot(r, i, meta, res_mode, default_speaker, voice_hint, scene_default_sfx, allow_silence) for i, r in enumerate(raw_shots, 1)]
             _ensure_spoken_segments_preserved(shots, active_story, default_speaker, voice_hint)
             meta["director_audit"] = _audit_storyboard_logic(cfg, shots, visual_bible, global_directives, meta, allow_structural_fix=True)
+            _diversify_uniform_frames(shots)
             return shots, backend
 
     dur_instruction = (
@@ -1063,17 +1170,20 @@ def build_smart_storyboard_from_annotations(meta: dict, segments: list[dict]) ->
         shots = [_normalize_shot(r, i, meta, res_mode, default_speaker, voice_hint, scene_default_sfx, allow_silence) for i, r in enumerate(raw_shots, 1)]
         _ensure_spoken_segments_preserved(shots, active_story, default_speaker, voice_hint)
         meta["director_audit"] = _audit_storyboard_logic(cfg, shots, visual_bible, global_directives, meta, allow_structural_fix=True)
+        _diversify_uniform_frames(shots)
         return shots, backend
 
     shots = []
-    for i, seg in enumerate(active_story or [{"type": "SCENE", "text": meta.get("story", "")}], 1):
+    fb_list = active_story or [{"type": "SCENE", "text": meta.get("story", "")}]
+    total_fb = len(fb_list)
+    for i, seg in enumerate(fb_list, 1):
         is_spoken = seg.get("type") in ("DIALOGUE", "NARRATION")
         shots.append(_normalize_shot({
             "title": f"镜{i:02d} · {seg.get('text','')[:8]}",
             "size": [1152, 640] if seg.get("type") == "SCENE" else [1024, 576],
             "is_vo": seg.get("type") != "DIALOGUE",
             "continuity": "chain" if (i > 1 and seg.get("type") == "ACTION") else "cut",
-            "frames": 90,
+            "frames": _suggest_adaptive_frames(i, total_fb, seg.get("type", "SCENE"), seg.get("text", "")),
             "sfx_type": detect_sfx(seg.get("text", "")),
             "speaker": seg.get("speaker", default_speaker) if is_spoken else "",
             "text": seg.get("text", "") if is_spoken else "",
@@ -1120,13 +1230,18 @@ def enhance_all_shots_exhaustive(meta: dict, all_shots: list[dict], segments: li
         cfg, all_shots, meta, style_key, style_en, global_directives, vb, scene_default_sfx, preserve_existing_fields=True
     )
 
+    all_uniform_frames = len(all_shots) >= 2 and len({int(s.get("frames") or 90) for s in all_shots}) == 1
     out_shots: list[dict] = []
     for idx, (orig, upd) in enumerate(zip(all_shots, raw_enhanced), 1):
         norm = _normalize_shot(upd, idx, meta, res_mode, default_speaker, voice_hint, scene_default_sfx, allow_silence)
-        # Strictly preserve existing shot identity, timing, continuity, dialogue, speaker, refs & seed
+        # Strictly preserve existing shot identity, dialogue, speaker, refs & seed;
+        # allow LLM/adaptive durations when existing storyboard was stuck at uniform frames.
         norm["shot_id"] = orig.get("shot_id") or norm["shot_id"]
         norm["size"] = orig.get("size") or norm["size"]
-        norm["frames"] = orig.get("frames") or norm["frames"]
+        if not all_uniform_frames and orig.get("frames"):
+            norm["frames"] = orig["frames"]
+        elif all_uniform_frames and (upd.get("frames") in (None, orig.get("frames"))):
+            norm["frames"] = norm.get("frames") or orig.get("frames") or 90
         norm["continuity"] = orig.get("continuity") or norm["continuity"]
         norm["text"] = str(orig.get("text") or "")
         norm["speaker"] = str(orig.get("speaker") or "")
@@ -1137,7 +1252,9 @@ def enhance_all_shots_exhaustive(meta: dict, all_shots: list[dict], segments: li
         norm["kf_direct"] = orig.get("kf_direct")
         norm["seed"] = orig.get("seed") or norm["seed"]
         out_shots.append(norm)
-    meta["director_audit"] = _audit_storyboard_logic(cfg, out_shots, vb, global_directives, meta, allow_structural_fix=False)
+    meta["director_audit"] = _audit_storyboard_logic(cfg, out_shots, vb, global_directives, meta, allow_structural_fix=all_uniform_frames)
+    if all_uniform_frames:
+        _diversify_uniform_frames(out_shots)
     return out_shots, backend
 
 

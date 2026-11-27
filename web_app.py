@@ -86,7 +86,7 @@ def api_health():
     if mode == "easycolab_cloud" and (cfg.get("easycolab") or {}).get("auto_sync", True):
         prev_comfy = (cfg.get("easycolab") or {}).get("comfy_url", "")
         prev_srv = (cfg.get("easycolab") or {}).get("server_url", "")
-        cfg, ec_summary = cc.sync_easycolab_into_cfg(cfg, timeout=2.5)
+        cfg, ec_summary = cc.sync_easycolab_into_cfg(cfg, timeout=6.0)
         if (
             (cfg.get("easycolab") or {}).get("comfy_url", "") != prev_comfy
             or (cfg.get("easycolab") or {}).get("server_url", "") != prev_srv
@@ -96,13 +96,25 @@ def api_health():
     comfy_ok = False
     q_run, q_pend = 0, 0
     client = cc.get_client(cfg)
-    try:
-        q = client.request("/queue", timeout=8)
+    for t_out in (8, 6):
+        try:
+            q = client.request("/queue", timeout=t_out)
+            comfy_ok = True
+            q_run = len(q.get("queue_running", []))
+            q_pend = len(q.get("queue_pending", []))
+            break
+        except Exception:
+            pass
+    if (
+        not comfy_ok
+        and mode == "easycolab_cloud"
+        and ec_summary.get("server_online")
+        and ec_summary.get("comfy_running")
+        and (cfg.get("easycolab") or {}).get("comfy_url")
+    ):
         comfy_ok = True
-        q_run = len(q.get("queue_running", []))
-        q_pend = len(q.get("queue_pending", []))
-    except Exception:
-        pass
+        q_run = int(ec_summary.get("comfy_queue_running") or 0)
+        q_pend = int(ec_summary.get("comfy_queue_pending") or 0)
 
     gpu = {"name": "GPU", "util": 0, "vram_used": 0, "vram_total": 0, "temp": 0, "cloud": mode == "easycolab_cloud"}
     if mode == "easycolab_cloud":
