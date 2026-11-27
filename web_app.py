@@ -121,7 +121,7 @@ def _compute_recommended_defaults(mode: str, gpu: dict, comfy_ok: bool, has_h3_i
                 "use_sol": False,
                 "disable_turbo_lora": True,
                 "face_crop_anchor": True,
-                "auto_web_refs": True,
+                "auto_web_refs": False,
                 "auto_enhance_oneclick": True,
                 "enable_sfx": True,
             }
@@ -137,7 +137,7 @@ def _compute_recommended_defaults(mode: str, gpu: dict, comfy_ok: bool, has_h3_i
             "use_sol": True,
             "disable_turbo_lora": True,
             "face_crop_anchor": True,
-            "auto_web_refs": True,
+            "auto_web_refs": False,
             "auto_enhance_oneclick": True,
             "enable_sfx": True,
         }
@@ -155,7 +155,7 @@ def _compute_recommended_defaults(mode: str, gpu: dict, comfy_ok: bool, has_h3_i
             "use_sol": True,
             "disable_turbo_lora": False,
             "face_crop_anchor": True,
-            "auto_web_refs": True,
+            "auto_web_refs": False,
             "auto_enhance_oneclick": True,
             "enable_sfx": True,
         }
@@ -179,9 +179,12 @@ def _compute_recommended_defaults(mode: str, gpu: dict, comfy_ok: bool, has_h3_i
 
 
 def _attach_web_refs_if_enabled(proj_dir: Path, meta: dict, shots: list[dict], force: bool = False, custom_queries: list[str] | None = None) -> list[dict]:
-    """Fetch real-world open-license reference photographs and attach <Picture 2> to shots."""
+    """Fetch real-world open-license reference photographs ONLY when explicitly enabled; otherwise strip stale web_ref_*.jpg."""
     params = meta.get("params") or {}
-    if not force and params.get("auto_web_refs") is False:
+    if not force and not bool(params.get("auto_web_refs", False)):
+        for s in shots:
+            if not s.get("kf_direct"):
+                s["kf_refs"] = [r for r in (s.get("kf_refs") or ["main.png"]) if not str(r).startswith("web_ref_")] or ["main.png"]
         return []
     vb = meta.get("visual_bible") or {}
     queries = list(custom_queries or vb.get("ref_search_queries") or [])
@@ -546,8 +549,23 @@ def api_upload_anchor(proj):
 @app.route("/api/projects/<proj>/anchor/<filename>", methods=["DELETE"])
 def api_delete_anchor(proj, filename):
     d = get_proj_dir(proj)
-    target = (d / "anchors" / Path(filename).name)
+    fname = Path(filename).name
+    target = (d / "anchors" / fname)
     target.unlink(missing_ok=True)
+    # Also remove deleted anchor from any shot's kf_refs in storyboard.json cleanly
+    sb_path = d / "storyboard.json"
+    if sb_path.is_file():
+        try:
+            sb = json.loads(sb_path.read_text(encoding="utf-8"))
+            changed = False
+            for s in sb:
+                if fname in (s.get("kf_refs") or []):
+                    s["kf_refs"] = [r for r in s["kf_refs"] if r != fname] or ["main.png"]
+                    changed = True
+            if changed:
+                sb_path.write_text(json.dumps(sb, ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception:
+            pass
     return jsonify({"ok": True})
 
 

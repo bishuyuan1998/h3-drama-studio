@@ -187,18 +187,15 @@ def make_fl2va_graph(project_dir: Path, row: dict, vm: dict | None, params: dict
     ref_prefix = "For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced."
     motion_strength = str(params.get("motion_strength", "realistic")).lower()
     if motion_strength == "subtle":
-        motion_directive = "Measured, physically grounded micro-motion and a steady camera preserve the exact subject likeness, natural skin pores, and wardrobe from <Picture 1>."
+        motion_directive = "Gentle natural motion keeping <Picture 1>'s exact face and wardrobe."
     elif motion_strength == "normal":
-        motion_directive = "Clear, believable real-world human biomechanics and smooth documentary camera movement preserve the exact face and unretouched wardrobe textures from <Picture 1>."
+        motion_directive = "Natural live-action motion keeping <Picture 1>'s exact face and wardrobe."
     elif motion_strength == "realistic":
-        motion_directive = "Physically grounded human biomechanics with real weight, momentum, subtle breathing, natural eye blinks, and authentic camera inertia strictly preserve the subject's likeness, natural skin texture, and exact wardrobe from <Picture 1>."
+        motion_directive = "Physically natural movement and camera inertia preserving <Picture 1>'s exact face and wardrobe."
     else:
-        motion_directive = "Full-range, unmistakable physical action with real limb and torso inertia, vivid environmental reaction, and decisive cinema camera motion cleanly execute every described beat while preserving the subject identity and exact wardrobe from <Picture 1>."
+        motion_directive = "Clear, expressive physical action and decisive camera movement preserving <Picture 1>'s exact face and wardrobe."
 
-    quality_tail = (
-        "Shot as continuous 35mm live-action cinema footage with physically plausible anatomy, real-world gravity, "
-        "natural fabric and hair inertia, consistent contact shadows, stable practical lighting, and unretouched natural textures."
-    )
+    quality_tail = "Authentic 35mm live-action footage with consistent lighting and natural textures."
     motion = (row.get("video_prompt") or "").strip()
     amb_en = (
         (row.get("soundscape_en") or "").strip()

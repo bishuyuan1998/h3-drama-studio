@@ -25,31 +25,31 @@ EXAMPLE_CONFIG_PATH = STUDIO_ROOT / "studio_config.example.json"
 
 STYLE_PRESETS = {
     "超写实纪录电影": {
-        "en": "Authentic unretouched live-action 35mm documentary cinema footage shot on ARRI Alexa Mini with vintage Cooke prime lens, natural motivated practical lighting only, genuine human skin pores, subtle blemishes, stray hairs, natural facial asymmetry, realistic fabric weight and creases, lived-in everyday real-world environment clutter, restrained true-to-life color grading, organic 35mm film grain",
+        "en": "Authentic live-action 35mm cinema photography, natural motivated lighting, crisp focus, genuine skin and fabric texture, organic film grain",
         "voice_hint": "像真实生活里就在耳边说话的现场同期声，带自然停顿和呼吸气口，绝不念台词或播音腔。",
     },
     "都市写实微电影": {
-        "en": "Photorealistic unretouched modern Chinese realist urban cinema, 35mm ARRI Alexa documentary lens photography, physically motivated practical lamps, genuine human skin pores, subtle uneven lighting and lived-in everyday clutter, realistic cloth folds and creases, natural depth of field, organic film texture",
+        "en": "Photorealistic modern Chinese live-action cinema, 35mm prime lens, natural practical lighting, realistic cloth and skin texture, clean depth of field",
         "voice_hint": "自然松弛的电影现场同期声，带真实生活呼吸感，绝不播音腔。",
     },
     "国风奇幻大片": {
-        "en": "Epic photorealistic Chinese live-action xianxia fantasy cinema, 35mm anamorphic lens, atmospheric mist, dramatic rim light and deep shadows, intricate fabric weave",
+        "en": "Photorealistic Chinese live-action xianxia cinema, 35mm anamorphic lens, atmospheric mist, sculpted rim light, intricate fabric weave",
         "voice_hint": "沉稳有气韵的古风影视剧同期声，咬字清晰富有画面感。",
     },
     "温暖治愈胶片": {
-        "en": "Warm nostalgic 35mm Kodak Portra film photography, soft golden sunlight, gentle natural bloom, intimate framing, cozy human atmosphere, crisp details",
+        "en": "Warm 35mm Kodak Portra live-action film photography, soft golden natural light, intimate framing, crisp everyday details",
         "voice_hint": "温柔舒缓、带着淡淡笑意的治愈系口语讲述，轻柔自然。",
     },
     "悬疑赛博夜景": {
-        "en": "Moody neo-noir Chinese urban thriller cinema, rain-slicked asphalt reflections, high-contrast teal and amber practical lighting, 50mm cinema prime lens",
+        "en": "Moody neo-noir live-action cinema, high-contrast teal and amber practical lighting, 50mm prime lens, crisp shadows",
         "voice_hint": "压低嗓音、克制冷静带悬疑张力的近讲同期声，节奏紧凑。",
     },
     "复古年代回忆": {
-        "en": "Authentic 1990s Chinese cinema 35mm Kodak film look, warm amber nostalgic sunlight, weathered brick architecture, genuine period wardrobe and subtle film grain",
+        "en": "Authentic 1990s Chinese 35mm Kodak cinema look, warm nostalgic light, genuine period texture and fine film grain",
         "voice_hint": "亲切接地气、带着怀旧温度的回忆口吻，自然生活化。",
     },
     "轻喜剧烟火气": {
-        "en": "Vibrant lively Chinese urban dramedy cinema, warm street lighting, expressive natural timing, sharp everyday textures, authentic neighborhood energy",
+        "en": "Lively Chinese urban live-action cinema, warm natural lighting, sharp focus, authentic everyday textures",
         "voice_hint": "轻快活泛、带自然幽默感和爽朗笑意的口语表演，生动有趣。",
     },
 }
@@ -725,28 +725,25 @@ def _extract_directives_and_sfx(meta: dict, segments: list[dict]) -> tuple[list[
 
 
 _REALISM_GROUNDING_RULES = (
-    "OFFICIAL MINIMAX-H3 & MINIMAX-H3-IMAGE PROMPTING SPECIFICATION (CFG=1.0 POSITIVE-ONLY ENGINE · USER-PRIMARY HIERARCHY):\n"
-    "- USER PROMPT IS PRIMARY — NEVER OVERSHADOW IT (用户提示词为主，扩写绝不喧宾夺主): The user's explicit story, subject, wardrobe, pose, action, and setting MUST occupy the dominant core (70%) of every prompt, translated faithfully and directly with ZERO dropped constraints, ZERO swapped outfits, ZERO invented extra characters, and ZERO distracting off-script clutter or subplots.\n"
-    "- Supporting Optical & Physical Grounding ONLY (30% 精准补足质感): Use expansion strictly to make the user's exact scene physically renderable and sharp — clear lens framing, motivated lighting matching the user's setting, authentic skin/fabric/surface materiality, hand-prop ergonomics, and natural physical inertia. Enhance clarity and realism WITHOUT burying or overriding the user's core intent.\n"
-    "- Positive Objective Visual Language ONLY: MiniMax-H3-Image and MiniMax-H3-FL2VA run CFG=1.0 with ConditioningZeroOut (no negative prompt branch). NEVER waste tokens on negative words ('no', 'zero', 'without', 'never', 'avoid', 'anti-') or vague hype adjectives ('stunning', 'beautiful', 'masterpiece'). State ONLY concrete, observable physical, optical, material, and acoustic facts.\n"
-    "- Physical Biomechanics & Continuity: Every movement obeys gravity, weight transfer, momentum, and cloth/hair inertia. Maintain consistent screen left/right axis (180-deg rule), prop handedness, and locked wardrobe across consecutive shots."
+    "STRICT USER-FIRST MINIMAX-H3 PROMPTING SPECIFICATION (CFG=1.0 POSITIVE-ONLY ENGINE):\n"
+    "- FAITHFULNESS ABOVE EVERYTHING (100% 忠于用户原文，严禁喧宾夺主): Translate and preserve EVERY explicit detail from `user_original_story` and `mandatory_user_constraints` (exact clothing, colors, materials, cut, pose, action, count of people, props, and location) LITERALLY and PROMINENTLY. NEVER soften, omit, replace, or override what the user wrote.\n"
+    "- ZERO UNSOLICITED INVENTION: Do NOT invent extra characters, random background clutter, unrelated objects, or new plot beats not present in the user's prompt. Keep supporting cinematography/lighting/texture concise (~20% of words) so the user's own elements command 80% of the model's attention.\n"
+    "- Positive Concrete Visual Language ONLY: MiniMax-H3-Image and MiniMax-H3-FL2VA run CFG=1.0 with ConditioningZeroOut (no negative prompt branch). Never use negative words ('no', 'zero', 'without', 'never', 'avoid') or empty hype words ('stunning', 'masterpiece'). Describe only concrete visible facts."
 )
 
 _EXHAUSTIVE_KF_SPEC = (
-    "- `logic_note` (1 concise English sentence emitted BEFORE `kf_prompt`): State (a) the user's core intent for this beat, (b) screen left/right continuity, and (c) physical Frame-0 state.\n"
-    "- `kf_prompt` (110-155 concrete positive English words, ONE crisp fluent paragraph with NO line breaks and NO brackets): Follow MiniMax-H3-Image Official Editing Spec (`MiniMax-H3-Image-PE`, 6-step CFG=1.0 — USER PROMPT PRIMARY, ZERO BLOAT):\n"
-    "  Part 1 (Words 1-65 — PRIMARY USER CORE): Begin with `<Subject 1> is the person in <Picture 1>.` followed IMMEDIATELY by the user's EXACT, LITERAL head-to-toe wardrobe from `visual_bible.character_wardrobe_lock` / `mandatory_user_constraints.character_look` (exact garment, cut, color, material, footwear — ZERO omissions or substitutions!), exact Frame-0 pose, expression, and the exact subject/action/props requested by the user.\n"
-    "  Part 2 (Words 66-115 — Framing & Faithful Setting): Specify exact shot size, prime lens focal length (28mm/35mm/50mm/85mm), camera angle, and ONLY the authentic setting and props belonging to the user's described scene (no invented unrelated background clutter).\n"
-    "  Part 3 (Words 116-155 — Supporting Lighting & Optical Realism): Concise motivated practical lighting, natural color temperature, crisp contact shadows, authentic skin pores, real fabric folds, and sharp 35mm film optics. Pure positive visual facts ONLY."
+    "- `logic_note` (1 short English sentence): State the user's exact intent and Frame-0 state.\n"
+    "- `kf_prompt` (75-120 concrete positive English words, ONE tight fluent paragraph with NO line breaks and NO brackets): Follow MiniMax-H3-Image Official Spec (6-step CFG=1.0 — SHORT, SHARP, USER-FIRST):\n"
+    "  1) Words 1-65 (USER CORE): Start with `<Subject 1> is the person in <Picture 1>.` followed IMMEDIATELY by the EXACT head-to-toe outfit from `mandatory_user_constraints.character_look` / `user_original_story` / `visual_bible.character_wardrobe_lock` (exact garment, color, material, fit — zero substitutions!) plus the exact pose, expression, props, and action written by the user.\n"
+    "  2) Words 66-120 (FRAMING + FAITHFUL SETTING + CLEAN OPTICS): Camera shot size & prime lens (35mm/50mm/85mm), the exact setting described by the user (zero invented clutter), clean motivated lighting, natural skin/fabric texture, sharp focus."
 )
 
 _EXHAUSTIVE_VID_SPEC = (
-    "`video_prompt` (95-145 concrete positive English words, ONE continuous fluent English timeline paragraph — NO pseudo-tags like `[Start 0.0s]` and NO negative words): Follow MiniMax-H3 Official Video Spec (`h3-prompt-writing / base-en.txt` I2VA mode) for a single unbroken take of `frames/24` seconds:\n"
-    "  1) First-Frame Anchor: Begin seamlessly from `<Picture 1>`, keeping the user's exact subject, wardrobe, framing, and scene intact.\n"
-    "  2) Faithful Action Execution (USER-PRIMARY): Execute the exact action/emotion requested by the user from start to finish with realistic gravity, weight transfer, natural cloth/hair inertia, eye blinks, and subtle breathing — NEVER invent distracting off-script actions that replace the user's beat.\n"
-    "  3) Official MiniMax-H3 Camera Motion Grammar (written naturally in-sentence using Motion Type + Amplitude + Speed): choose from `Push In`, `Pull Out`, `Zoom In`, `Zoom Out`, `Pan Left`, `Pan Right`, `Truck Left`, `Truck Right`, `Tilt Up`, `Tilt Down`, `Pedestal Up`, `Pedestal Down`, `Arc Shot`, `Tracking Shot`, `Static Shot`, `Shake Slightly`, `Shake Strongly`, `POV`, `Roll Clockwise`, `Roll Counterclockwise`, paired with `with small amplitude` / `with large amplitude` and `at slow speed` / `at fast speed`.\n"
-    "  4) Synchronized Diegetic Sound: Brief natural physical in-scene acoustics matching the action.\n"
-    "- `soundscape_en` (1-3 continuous positive English sentences): Official MiniMax-H3 `overall_soundscape` matching the scene ambience and physical action acoustics (never repeat spoken dialogue here)."
+    "`video_prompt` (65-110 concrete positive English words, ONE continuous fluent English timeline paragraph — NO pseudo-tags and NO negative words): Follow MiniMax-H3 Official Video Spec (`base-en.txt` I2VA mode) for `frames/24` seconds:\n"
+    "  1) Start seamlessly from `<Picture 1>`, preserving the user's exact subject, wardrobe, and setting.\n"
+    "  2) Execute the EXACT action and emotion written by the user with natural physical weight, cloth/hair inertia, and authentic expression — ZERO invented off-script plot beats.\n"
+    "  3) Official MiniMax-H3 Camera Motion Grammar (1 clear sentence): choose from `Push In`, `Pull Out`, `Zoom In`, `Zoom Out`, `Pan Left`, `Pan Right`, `Truck Left`, `Truck Right`, `Tilt Up`, `Tilt Down`, `Arc Shot`, `Tracking Shot`, `Static Shot`, `Shake Slightly` + amplitude/speed.\n"
+    "- `soundscape_en` (1-2 concise positive English sentences): Natural ambient and action sounds matching the scene."
 )
 
 _VISUAL_BIBLE_FIELDS = (
@@ -832,11 +829,12 @@ def extract_visual_bible(
                 "character_look": meta.get("character_look") or "",
                 "scene_look": meta.get("scene_look") or "",
                 "image_requirements": meta.get("image_requirements") or "",
+                "user_original_story": meta.get("story") or "",
                 "story_segments": story_segs,
             }, ensure_ascii=False),
         },
     ]
-    res, _ = _call_llm_json(cfg, messages, max_tokens=2800, temperature=0.35)
+    res, _ = _call_llm_json(cfg, messages, max_tokens=2200, temperature=0.22)
     if isinstance(res, dict) and (res.get("character_wardrobe_lock") or res.get("action_choreography")):
         ch = res.get("action_choreography")
         if not isinstance(ch, list) or not ch:
@@ -900,38 +898,59 @@ def _expand_shot_batches(
 
     for start in range(0, len(beats_or_shots), batch_size):
         chunk = beats_or_shots[start : start + batch_size]
+        # When rewriting existing shots, send clean beat structure (NOT old drifted 250-word boilerplate!)
+        # so the user's actual original story & constraints are ALWAYS the authoritative source!
+        has_user_story = bool((meta.get("story") or "").strip())
+        clean_chunk = []
+        for item in chunk:
+            if preserve_existing_fields and has_user_story:
+                clean_chunk.append({
+                    "shot_id": item.get("shot_id"),
+                    "title": item.get("title"),
+                    "continuity": item.get("continuity"),
+                    "frames": item.get("frames"),
+                    "sfx_type": item.get("sfx_type"),
+                    "is_vo": item.get("is_vo"),
+                    "speaker": item.get("speaker"),
+                    "text": item.get("text"),
+                    "scene_note": item.get("scene_note") or "",
+                    "action_note": item.get("action_note") or "",
+                })
+            else:
+                clean_chunk.append(item)
         sys_prompt = (
-            "You are a realist 35mm live-action cinematographer & documentary visual director writing EXHAUSTIVE, unretouched, grounded English prompts for MiniMax H3 Ref2VA & FL2VA.\n"
+            "You are a disciplined, faithful live-action cinematography translator writing concise, high-signal English prompts for MiniMax-H3-Image & FL2VA.\n"
             f"{_REALISM_GROUNDING_RULES}\n"
-            f"You will receive {len(chunk)} items in `items_to_expand`. You MUST return EXACTLY {len(chunk)} complete objects in `shots`, and EVERY object MUST contain non-empty `logic_note`, `kf_prompt`, AND `video_prompt`!\n"
+            f"You will receive {len(chunk)} items in `items_to_expand` plus the authoritative `user_original_story` and `mandatory_user_constraints`. You MUST return EXACTLY {len(chunk)} complete objects in `shots`, and EVERY object MUST contain non-empty `logic_note`, `kf_prompt`, AND `video_prompt`!\n"
             "Rules for EVERY item:\n"
             "- Keep `shot_id`, `size`, `continuity`, `sfx_type`, `is_vo`, `speaker`, `text` (`title` MUST be concise Chinese 4-10 chars; NEVER alter or invent `text`!);\n"
-            "- ADAPTIVE `frames` (24fps): choose the real duration matching this shot's physics from [56, 73, 90, 107, 124, 141, 158] (56-73f quick insert/reaction, 90f standard beat, 107-124f full physical action/establishing, 141-158f extended continuous take) — vary pacing across shots instead of leaving every shot at 90;\n"
+            "- ADAPTIVE `frames` (24fps): choose the real duration matching this shot's physics from [56, 73, 90, 107, 124, 141, 158];\n"
             f"{_EXHAUSTIVE_KF_SPEC}\n"
             f"- {_EXHAUSTIVE_VID_SPEC}\n"
-            "Strictly enforce ALL 9 `visual_bible` locks (especially `core_intent_and_subtext` & `spatial_and_physics_rules`) and all `global_directives` across EVERY shot. NEVER repeat identical phrasing across consecutive shots!\n"
-            "Return ONLY JSON: {\"shots\": [{\"shot_id\":\"...\",\"title\":\"简短中文镜名\",\"size\":[1024,576],\"continuity\":\"cut\",\"frames\":107,\"sfx_type\":\"...\",\"soundscape_en\":\"1-3 positive English ambient/action sound sentences\",\"is_vo\":true,\"speaker\":\"\",\"text\":\"\",\"logic_note\":\"...\",\"kf_prompt\":\"...\",\"video_prompt\":\"...\"}]}"
+            "CRITICAL: `user_original_story` and `mandatory_user_constraints` take ABSOLUTE priority over everything else. NEVER drop or alter requested wardrobe, colors, props, pose, or setting, and NEVER invent unrelated people or background clutter!\n"
+            "Return ONLY JSON: {\"shots\": [{\"shot_id\":\"...\",\"title\":\"简短中文镜名\",\"size\":[1344,768],\"continuity\":\"cut\",\"frames\":107,\"sfx_type\":\"...\",\"soundscape_en\":\"1-2 concise positive English sound sentences\",\"is_vo\":true,\"speaker\":\"\",\"text\":\"\",\"logic_note\":\"...\",\"kf_prompt\":\"...\",\"video_prompt\":\"...\"}]}"
         )
         exp_messages = [
             {"role": "system", "content": sys_prompt},
             {
                 "role": "user",
                 "content": json.dumps({
-                    "style": f"{style_key} ({style_en})",
-                    "global_directives": global_directives,
+                    "user_original_story": meta.get("story") or "",
                     "mandatory_user_constraints": {
                         "character_look": meta.get("character_look") or "",
                         "scene_look": meta.get("scene_look") or "",
                         "image_requirements": meta.get("image_requirements") or "",
                     },
+                    "style": f"{style_key} ({style_en})",
+                    "global_directives": global_directives,
                     "visual_bible": visual_bible,
                     "default_sfx": scene_default_sfx,
                     "previous_shot_ending": prev_tail,
-                    "items_to_expand": chunk,
+                    "items_to_expand": clean_chunk,
                 }, ensure_ascii=False),
             },
         ]
-        b_res, b_backend = _call_llm_json(cfg, exp_messages, max_tokens=4096, temperature=0.62)
+        b_res, b_backend = _call_llm_json(cfg, exp_messages, max_tokens=3200, temperature=0.35)
         b_shots = b_res.get("shots") if isinstance(b_res, dict) else (b_res if isinstance(b_res, list) else None)
 
         if isinstance(b_shots, list) and b_shots:
@@ -1270,7 +1289,10 @@ def enhance_all_shots_exhaustive(meta: dict, all_shots: list[dict], segments: li
         norm["is_vo"] = bool(orig.get("is_vo", not bool(norm["text"])))
         norm["take1_dir"] = str(orig.get("take1_dir") or norm["take1_dir"])
         norm["take2_dir"] = str(orig.get("take2_dir") or norm["take2_dir"])
-        norm["kf_refs"] = orig.get("kf_refs") or norm["kf_refs"]
+        raw_refs = orig.get("kf_refs") or norm["kf_refs"]
+        if not params.get("auto_web_refs", False):
+            raw_refs = [r for r in raw_refs if not str(r).startswith("web_ref_")] or ["main.png"]
+        norm["kf_refs"] = raw_refs
         norm["kf_direct"] = orig.get("kf_direct")
         norm["seed"] = orig.get("seed") or norm["seed"]
         out_shots.append(norm)

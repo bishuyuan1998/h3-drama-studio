@@ -23,7 +23,7 @@ import plan_script as ps
 import prompt_expander as pe
 import ref_retriever as rr
 
-ENHANCE_SCHEMA_VERSION = "v3_user_primary_facecrop"
+ENHANCE_SCHEMA_VERSION = "v4_strict_user_first_nowebref"
 
 
 def compute_enhance_fingerprint(meta: dict, annotations: list[dict], shots: list[dict]) -> str:
@@ -41,7 +41,7 @@ def compute_enhance_fingerprint(meta: dict, annotations: list[dict], shots: list
         "target_duration": meta.get("target_duration", 60),
         "duration_mode": params.get("duration_mode", "auto"),
         "res_mode": params.get("res_mode", "cloud_max"),
-        "auto_web_refs": params.get("auto_web_refs", True),
+        "auto_web_refs": bool(params.get("auto_web_refs", False)),
         "annotations": annotations,
         "shot_ids": [s.get("shot_id") for s in shots],
     }
@@ -50,7 +50,11 @@ def compute_enhance_fingerprint(meta: dict, annotations: list[dict], shots: list
 
 def _attach_web_refs(project_dir: Path, meta: dict, shots: list[dict]) -> list[dict]:
     params = meta.get("params") or {}
-    if params.get("auto_web_refs") is False:
+    if not bool(params.get("auto_web_refs", False)):
+        # Strip any stale web_ref_*.jpg from kf_refs so irrelevant stock photos never pollute keyframes
+        for s in shots:
+            if not s.get("kf_direct"):
+                s["kf_refs"] = [r for r in (s.get("kf_refs") or ["main.png"]) if not str(r).startswith("web_ref_")] or ["main.png"]
         return []
     vb = meta.get("visual_bible") or {}
     queries = list(vb.get("ref_search_queries") or [])

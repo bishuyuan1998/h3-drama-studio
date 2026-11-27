@@ -275,22 +275,17 @@ def build_h3_image_graph(
 
     if uploaded_refs:
         body = _strip_leading_identity_boilerplate(p_clean)
-        wardrobe_lead = (
-            f"MANDATORY OUTFIT FOR <Subject 1>: {wardrobe_en}. "
-            if wardrobe_en
-            else ""
-        )
-        ref_intro = (
-            "<Subject 1> is the person in <Picture 1>. "
-            "Keep ONLY <Subject 1>'s face, eyes, and hair likeness from <Picture 1>; completely replace clothing, pose, framing, lighting, and setting. "
-        )
-        full_prompt = f"{ref_intro}{wardrobe_lead}{body}{extra_ref_clause}{style_tail}"
+        if wardrobe_en:
+            ref_intro = (
+                f"<Subject 1> is the person in <Picture 1>. "
+                f"Keep <Subject 1>'s face from <Picture 1>; <Subject 1> is wearing {wardrobe_en}. "
+            )
+        else:
+            ref_intro = "<Subject 1> is the person in <Picture 1>. Keep <Subject 1>'s face from <Picture 1>. "
+        full_prompt = f"{ref_intro}{body}{extra_ref_clause}{style_tail}"
     else:
-        wardrobe_lead = f"MANDATORY OUTFIT: {wardrobe_en}. " if wardrobe_en else ""
-        full_prompt = (
-            f"{wardrobe_lead}{p_clean}{style_tail} "
-            "Captured as an authentic unretouched 35mm live-action film photograph with sharp optical focus and grounded shadows."
-        )
+        wardrobe_lead = f"Wearing {wardrobe_en}. " if wardrobe_en else ""
+        full_prompt = f"{wardrobe_lead}{p_clean}{style_tail}"
 
     unet_name = cc.resolve_model_name(
         "unet",
@@ -506,7 +501,11 @@ def run_keyframes(project_dir: Path, force: bool = False):
             g = None
         else:
             direct = None
-            refs = [r for r in row.get("kf_refs", ["main.png"]) if (anchors_dir / r).is_file()] or ["main.png"]
+            allow_web_refs = bool(params.get("auto_web_refs", False))
+            refs = [
+                r for r in row.get("kf_refs", ["main.png"])
+                if (anchors_dir / r).is_file() and (allow_web_refs or not str(r).startswith("web_ref_"))
+            ] or ["main.png"]
             staged_pairs = [_stage_ref(r, is_primary_subject=(i == 0)) for i, r in enumerate(refs)]
             uploaded_refs = [u for u, _ in staged_pairs]
             staged_local_paths = [p for _, p in staged_pairs]

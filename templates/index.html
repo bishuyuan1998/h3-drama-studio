@@ -340,7 +340,6 @@
 
         <div class="sec-label">
           <span>参考图（角色 / 场景锚点）</span>
-          <button class="btn btn-xs btn-soft" id="btnFetchWebRefs" onclick="fetchWebRefs()" title="根据剧本与视觉圣经自动检索开源真实摄影图作为 ComfyUI &lt;Picture 2&gt;">🌐 联网找真实参考图</button>
         </div>
         <div class="field">
           <div class="dropzone" id="dropzone" onclick="document.getElementById('fileInput').click()">
@@ -443,7 +442,7 @@
         </div>
         <label class="toggle-row"><span>一键出片自动包含全套提示词增强（无需手动点增强）</span><input type="checkbox" id="pAutoEnhanceOneClick" checked /></label>
         <label class="toggle-row"><span>人脸身份自动裁切锚点（只锁长相、防原图衣服串入）</span><input type="checkbox" id="pFaceCrop" checked /></label>
-        <label class="toggle-row"><span>扩写时自动联网找真实照片作参考 (&lt;Picture 2&gt;)</span><input type="checkbox" id="pAutoWebRefs" checked /></label>
+        <label class="toggle-row"><span>自动联网搜图作参考（实验 · 易搜到无关图，建议关闭）</span><input type="checkbox" id="pAutoWebRefs" /></label>
         <label class="toggle-row"><span>启用 BlockSparseAttention (sol-attn 提速)</span><input type="checkbox" id="pSol" /></label>
         <label class="toggle-row"><span>高步数(≥20步)关闭 Turbo LoRA 跑原生满血 DiT</span><input type="checkbox" id="pDisableTurboHigh" checked /></label>
 
@@ -776,7 +775,7 @@ function applyRecommendedDefaults(showToast = false) {
   document.getElementById("pDisableTurboHigh").checked = rd.disable_turbo_lora !== false;
   document.getElementById("pAutoEnhanceOneClick").checked = rd.auto_enhance_oneclick !== false;
   document.getElementById("pFaceCrop").checked = rd.face_crop_anchor !== false;
-  document.getElementById("pAutoWebRefs").checked = rd.auto_web_refs !== false;
+  document.getElementById("pAutoWebRefs").checked = Boolean(rd.auto_web_refs);
   document.getElementById("pEnableSfx").checked = rd.enable_sfx !== false;
   updateDurationUI();
   if (showToast && currentStoryboard.length) {
@@ -861,7 +860,7 @@ async function loadProject(name) {
   const m = d.meta || {};
   const p = m.params || {};
   currentProjectHasCustomParams = Boolean(m.params && Object.keys(m.params).length > 0);
-  const rd = recommendedDefaults || { steps: 20, res_mode: "cloud_max", motion_strength: "realistic", shift_video: 12, crf: 13, use_sol: false, disable_turbo_lora: true, auto_web_refs: true, enable_sfx: true };
+  const rd = recommendedDefaults || { steps: 12, res_mode: "cloud_max", motion_strength: "realistic", shift_video: 12, crf: 13, use_sol: true, disable_turbo_lora: true, face_crop_anchor: true, auto_web_refs: false, auto_enhance_oneclick: true, enable_sfx: true };
   document.getElementById("fTitle").value = m.title || name;
   document.getElementById("fSubtitle").value = m.subtitle || "LOCAL FL2VA STUDIO";
   document.getElementById("fSpeaker").value = m.speaker || "主角";
@@ -884,7 +883,7 @@ async function loadProject(name) {
   document.getElementById("pCrf").value = p.crf ?? rd.crf ?? 13;
   document.getElementById("pAutoEnhanceOneClick").checked = p.auto_enhance_oneclick !== undefined ? Boolean(p.auto_enhance_oneclick) : (rd.auto_enhance_oneclick !== false);
   document.getElementById("pFaceCrop").checked = p.face_crop_anchor !== undefined ? Boolean(p.face_crop_anchor) : (rd.face_crop_anchor !== false);
-  document.getElementById("pAutoWebRefs").checked = p.auto_web_refs !== undefined ? Boolean(p.auto_web_refs) : (rd.auto_web_refs !== false);
+  document.getElementById("pAutoWebRefs").checked = Boolean(p.auto_web_refs === true && rd.auto_web_refs === true ? true : (p.auto_web_refs === true));
   document.getElementById("pSol").checked = p.use_sol !== undefined ? Boolean(p.use_sol) : Boolean(rd.use_sol);
   document.getElementById("pDisableTurboHigh").checked = p.disable_turbo_lora !== undefined ? Boolean(p.disable_turbo_lora) : (rd.disable_turbo_lora !== false);
   document.getElementById("pEnableSfx").checked = p.enable_sfx !== undefined ? Boolean(p.enable_sfx) : (rd.enable_sfx !== false);
