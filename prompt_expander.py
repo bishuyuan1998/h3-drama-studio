@@ -25,11 +25,11 @@ EXAMPLE_CONFIG_PATH = STUDIO_ROOT / "studio_config.example.json"
 
 STYLE_PRESETS = {
     "超写实纪录电影": {
-        "en": "Authentic unretouched live-action 35mm documentary cinema footage shot on ARRI Alexa Mini with vintage Cooke prime lens, natural motivated practical lighting only, genuine human skin pores, subtle blemishes, stray hairs, natural facial asymmetry, realistic fabric weight and creases, lived-in everyday real-world environment clutter, restrained true-to-life color grading, natural film grain, zero AI gloss, zero beauty filter, zero CGI look",
+        "en": "Authentic unretouched live-action 35mm documentary cinema footage shot on ARRI Alexa Mini with vintage Cooke prime lens, natural motivated practical lighting only, genuine human skin pores, subtle blemishes, stray hairs, natural facial asymmetry, realistic fabric weight and creases, lived-in everyday real-world environment clutter, restrained true-to-life color grading, organic 35mm film grain",
         "voice_hint": "像真实生活里就在耳边说话的现场同期声，带自然停顿和呼吸气口，绝不念台词或播音腔。",
     },
     "都市写实微电影": {
-        "en": "Photorealistic unretouched modern Chinese realist urban cinema, 35mm ARRI Alexa documentary lens photography, physically motivated practical lamps, genuine human skin pores, subtle uneven lighting and lived-in everyday clutter, realistic cloth folds and creases, natural depth of field, zero AI plastic sheen, zero beauty filter",
+        "en": "Photorealistic unretouched modern Chinese realist urban cinema, 35mm ARRI Alexa documentary lens photography, physically motivated practical lamps, genuine human skin pores, subtle uneven lighting and lived-in everyday clutter, realistic cloth folds and creases, natural depth of field, organic film texture",
         "voice_hint": "自然松弛的电影现场同期声，带真实生活呼吸感，绝不播音腔。",
     },
     "国风奇幻大片": {
@@ -581,8 +581,7 @@ def _normalize_shot(
 
     kf_p = _inject_wardrobe_lock(str(row.get("kf_prompt") or "").strip(), meta)
     vid_p = str(row.get("video_prompt") or "").strip()
-    if "zero written text" not in kf_p.lower() and "no text" not in kf_p.lower():
-        kf_p = kf_p.rstrip(".") + ". Strictly zero written text, zero subtitles, zero watermarks."
+    snd_en = str(row.get("soundscape_en") or "").strip()
 
     sfx = str(row.get("sfx_type") or "").strip()
     inferred = detect_sfx(f"{row.get('title', '')} {kf_p} {vid_p} {txt}")
@@ -605,6 +604,7 @@ def _normalize_shot(
         "frames": fr,
         "sfx_type": sfx,
         "ambient_prompt": SFX_CATALOG.get(sfx, SFX_CATALOG["room_tone"])[1],
+        "soundscape_en": snd_en,
         "speaker": str(row.get("speaker") or default_speaker) if txt else "",
         "text": txt,
         "logic_note": str(row.get("logic_note") or "").strip(),
@@ -717,32 +717,28 @@ def _extract_directives_and_sfx(meta: dict, segments: list[dict]) -> tuple[list[
 
 
 _REALISM_GROUNDING_RULES = (
-    "PHOTOREALISTIC LIVE-ACTION GROUNDING MANDATES (anti-AI-plasticity):\n"
-    "- Camera & Optics: Shoot like real unretouched 35mm documentary/narrative live-action cinema (ARRI Alexa / vintage prime optics). Describe natural lens focus falloff, realistic depth of field, slight practical highlight bloom, and natural shadow roll-off — NEVER neon CGI contrast or HDR tone-mapping.\n"
-    "- Human Truth: Ordinary believable human proportions, unretouched natural skin pores, faint eye creases, slight shine or dampness, imperfect stray hair strands, asymmetrical natural stance — NEVER airbrushed idol skin or wax mannequin symmetry.\n"
-    "- Everyday Environment & Tactile Wear: Ground every interior/street in lived-in real-world imperfections (scuffed table edges, minor clutter, uneven wall paint, worn cloth folds, gravity-accurate drapery, condensation, damp concrete) instead of sterile 3D showroom emptiness.\n"
-    "- Grounded Physics & Acting: Real human weight transfer, momentum, finger contact pressure, subtle blink/breathing, unhurried naturalistic micro-gestures — NEVER theatrical slow-motion posing or weightless AI drifting.\n"
-    "- Strictly Avoid: glossy 3D/Unreal render look, synthetic rim-light halos, beauty-filter smoothing, plastic clothing sheen, static frozen crowd extras, written text, subtitles, or watermarks."
+    "OFFICIAL MINIMAX-H3 & MINIMAX-H3-IMAGE PROMPTING SPECIFICATION (CFG=1.0 POSITIVE-ONLY ENGINE):\n"
+    "- Positive Objective Visual Language ONLY: MiniMax-H3-Image and MiniMax-H3-FL2VA run CFG=1.0 with ConditioningZeroOut (no negative prompt branch). NEVER waste tokens on negative words ('no', 'zero', 'without', 'never', 'avoid', 'anti-') or vague hype adjectives ('stunning', 'beautiful', 'masterpiece'). State ONLY concrete, observable physical, optical, material, and acoustic facts that SHOULD appear.\n"
+    "- Full Logical Expansion: Read terse or short user instructions flexibly and substantively expand them into physically coherent, renderable reality — infer grounded spatial layout, practical light physics, realistic fabric/skin/surface wear, hand/prop contact, and cause-and-effect motion while faithfully honoring all explicit constraints.\n"
+    "- Live-Action Optical Truth: Describe authentic 35mm live-action film photography (ARRI Alexa / Cooke prime optics, natural focus falloff, organic grain, physically motivated practical light sources, real contact shadows, unretouched human skin pores, stray hairs, lived-in everyday environmental wear).\n"
+    "- Physical Biomechanics & Continuity: Every movement obeys gravity, weight transfer, momentum, and cloth/hair inertia. Maintain consistent screen left/right axis (180-deg rule), prop handedness, and locked wardrobe across consecutive shots."
 )
 
 _EXHAUSTIVE_KF_SPEC = (
-    "- `logic_note` (1 concise English sentence emitted BEFORE `kf_prompt`): Autonomous physical/spatial reasoning — state (a) true narrative intent of this beat, (b) screen left/right orientation & prop handedness from previous shot, and (c) what physical cause leads to this Frame-0 state.\n"
-    "- `kf_prompt` (120-180 concrete English words): Exhaustive 6-layer unretouched 35mm live-action cinema STILL description of Frame 0:\n"
-    "  (1) Authentic camera framing, height, handheld/tripod stance, real prime focal length (28mm/35mm/50mm/85mm), exact person count & left/center/right spatial placement;\n"
-    "  (2) Head-to-toe literal wardrobe from `visual_bible.character_wardrobe_lock` (real fabric weight, seams, creases, wear, footwear, accessories) + unretouched human skin pores/stray hair + `<Picture 1>` facial identity lock (NEVER assume `<Picture 1>` already wears the outfit!);\n"
-    "  (3) Anatomically natural Frame-0 posture with true gravity weight distribution, torso angle, left/right hand placement, real finger/prop grip pressure, natural gaze, and restrained unposed micro-expression;\n"
-    "  (4) Foreground / midground / background spatial layout with lived-in real-world surface imperfections, clutter, props from `props_lock`, and physical dust/moisture/steam particles;\n"
-    "  (5) Physically motivated key/ambient practical lighting sources, true contact shadows, accurate reflections, and natural color temperatures from `setting_environment_lock` (NO fake studio rim light);\n"
-    "  (6) Real 35mm camera optics, organic film grain, authentic skin/cloth micro-texture, ending with strictly zero CGI gloss, zero written text, zero subtitles, zero watermarks."
+    "- `logic_note` (1 concise English sentence emitted BEFORE `kf_prompt`): Autonomous physical/spatial reasoning — state (a) true narrative intent of this beat, (b) screen left/right orientation & prop handedness from previous shot, and (c) physical cause leading into this Frame-0 state.\n"
+    "- `kf_prompt` (140-220 concrete positive English words, ONE fluent paragraph with NO line breaks and NO brackets): Follow MiniMax-H3-Image Official Reference-Conditioned Editing Spec (`MiniMax-H3-Image-PE`):\n"
+    "  Part 1 (Subject Definition): Begin by concisely defining `<Subject 1> is the person in <Picture 1>.` (only when a person appears).\n"
+    "  Part 2 (Preservation & Change Relationship): Explicitly state that `<Subject 1>`'s facial identity and bone structure from `<Picture 1>` are preserved while clothing, body posture, camera angle, framing, lighting, and setting are transformed into the target scene.\n"
+    "  Part 3 (Exhaustive Objective Visual Expansion): Vividly expand EVERY visible element of the target frame in concrete positive English: (1) camera shot size, lens perspective (28mm/35mm/50mm/85mm), height, and subject left/center/right composition; (2) complete head-to-toe wardrobe from `visual_bible.character_wardrobe_lock` (exact garments, fabric weave, color, creases, footwear, accessories) + unretouched natural skin pores and stray hair; (3) grounded Frame-0 pose, weight distribution, exact hand/finger contact on props, natural gaze and visible expression; (4) multi-layered foreground/midground/background setting with lived-in surface wear, props from `props_lock`, and atmospheric particles; (5) physically motivated practical key/ambient lighting sources, Kelvin color contrast, true contact shadows, and surface reflections. Pure positive visual description — ZERO negative phrasing, ZERO abstract buzzwords."
 )
 
 _EXHAUSTIVE_VID_SPEC = (
-    "`video_prompt` (95-150 concrete English words): Exhaustive 4-part chronological FL2VA physical motion & live-action camera script (single unbroken continuous take of `frames/24` seconds — fit ONE physically plausible action arc, NEVER cram teleportation or multiple disconnected actions!):\n"
-    "  [Start 0.0s] exact grounded Frame-0 weight distribution, wardrobe creases, and hand/prop contact;\n"
-    "  [Physical Cause & Mid Action] believable real-time human biomechanics (shoulder/hip rotation, foot weight shift, finger grip pressure, natural blinks, breath, cloth/hair gravity inertia) driven by a concrete physical cause;\n"
-    "  [Physical Consequence & End State] natural completion posture and unmistakable real-world physical reactions (water splash/ripple, suspension dip, door latch click, coat hem settling, breath vapor dissipating);\n"
-    "  [Real Camera Inertia & Living Environment] realistic camera operator movement (subtle breathing handheld, weighted tripod pan, restrained dolly tracking, natural light/shadow shift) + ambient world motion.\n"
-    "  NEVER write vague static clichés ('emotional stillness') or weightless fantasy posing; every motion must obey gravity, momentum, and physical logic."
+    "`video_prompt` (120-190 concrete positive English words, ONE continuous fluent English timeline paragraph — NO pseudo-tags like `[Start 0.0s]` and NO negative words): Follow MiniMax-H3 Official Video Spec (`h3-prompt-writing / base-en.txt` I2VA mode) for a single unbroken take of `frames/24` seconds:\n"
+    "  1) First-Frame Anchor: Begin seamlessly from `<Picture 1>`, establishing the live-action framing, subject position, wardrobe, and environment.\n"
+    "  2) Action Onset -> Continuous Physical Development -> Observable Result/Reaction: Fit ONE physically plausible, logically expanded action arc obeying gravity, weight transfer, torso/limb biomechanics, hand grip pressure, cloth/hair inertia, natural eye blinks/breathing, and concrete physical environmental reactions.\n"
+    "  3) Official MiniMax-H3 Camera Motion Grammar (written naturally in-sentence using Motion Type + Amplitude + Speed): choose from `Push In`, `Pull Out`, `Zoom In`, `Zoom Out`, `Pan Left`, `Pan Right`, `Truck Left`, `Truck Right`, `Tilt Up`, `Tilt Down`, `Pedestal Up`, `Pedestal Down`, `Arc Shot`, `Tracking Shot`, `Static Shot`, `Shake Slightly`, `Shake Strongly`, `POV`, `Roll Clockwise`, `Roll Counterclockwise`, paired when meaningful with `with small amplitude` / `with large amplitude` and `at slow speed` / `at fast speed` (e.g., 'The camera pushes in with small amplitude at slow speed toward...').\n"
+    "  4) Synchronized Diegetic Sound: Weave concrete physical in-scene sounds (footsteps, cloth rustle, cup clink, wind brushing hair, breath) naturally into the action.\n"
+    "- `soundscape_en` (1-3 continuous positive English sentences): Official MiniMax-H3 `overall_soundscape` summarizing full-clip ambient environment, physical action acoustics, and non-verbal human sounds (never repeat dialogue here)."
 )
 
 _VISUAL_BIBLE_FIELDS = (
@@ -870,17 +866,18 @@ def _expand_shot_batches(
             row["logic_note"] = f"Grounded physical continuity for: {beat_sum}."
         if len(str(row.get("kf_prompt") or "").split()) < 40:
             row["kf_prompt"] = (
-                f"{cam_plan} preserving exact facial identity from <Picture 1>. "
-                f"Character wears {wardrobe}. Opening frame action: {beat_sum}. "
-                f"Setting & lighting: {env_lock}. Key props: {props_lock}. "
-                f"{visual_bible.get('camera_and_lighting_grammar', style_en)}. Strictly zero written text, zero subtitles, zero watermarks."
+                f"<Subject 1> is the person in <Picture 1>. <Subject 1>'s facial identity and bone structure from <Picture 1> are preserved, "
+                f"while clothing, posture, framing, lighting, and setting are transformed into the target scene. "
+                f"{cam_plan}, <Subject 1> wears {wardrobe}. Opening frame pose and action: {beat_sum}. "
+                f"Environment and practical lighting: {env_lock}. Key physical props: {props_lock}. "
+                f"{visual_bible.get('camera_and_lighting_grammar', style_en)}."
             )
         if len(str(row.get("video_prompt") or "").split()) < 30:
             row["video_prompt"] = (
-                f"[Start 0.0s] Subject holds opening posture in exact wardrobe matching <Picture 1> ({beat_sum}). "
-                f"[Physical Cause & Mid Action] Executes concrete full-range limb, torso, and hand biomechanics with visible fabric, hair, and prop interaction ({props_lock}). "
-                f"[Physical Consequence & End State] Reaches clear completion pose with physical environmental reaction ({env_lock}). "
-                f"[Real Camera Inertia & Living Environment] {cam_plan} moves smoothly through a continuous unbroken take, no cut."
+                f"Live-action, cinematic, starting from <Picture 1> in {cam_plan}, the subject holds the grounded opening stance ({beat_sum}) "
+                f"and initiates clear, weight-bearing limb, torso, and hand biomechanics interacting naturally with {props_lock}, "
+                f"creating observable fabric and hair inertia as the action completes cleanly within {env_lock}. "
+                f"The camera pushes in with small amplitude at slow speed while subtle ambient movement continues across the scene."
             )
 
     for start in range(0, len(beats_or_shots), batch_size):
@@ -895,7 +892,7 @@ def _expand_shot_batches(
             f"{_EXHAUSTIVE_KF_SPEC}\n"
             f"- {_EXHAUSTIVE_VID_SPEC}\n"
             "Strictly enforce ALL 9 `visual_bible` locks (especially `core_intent_and_subtext` & `spatial_and_physics_rules`) and all `global_directives` across EVERY shot. NEVER repeat identical phrasing across consecutive shots!\n"
-            "Return ONLY JSON: {\"shots\": [{\"shot_id\":\"...\",\"title\":\"简短中文镜名\",\"size\":[1024,576],\"continuity\":\"cut\",\"frames\":107,\"sfx_type\":\"...\",\"is_vo\":true,\"speaker\":\"\",\"text\":\"\",\"logic_note\":\"...\",\"kf_prompt\":\"...\",\"video_prompt\":\"...\"}]}"
+            "Return ONLY JSON: {\"shots\": [{\"shot_id\":\"...\",\"title\":\"简短中文镜名\",\"size\":[1024,576],\"continuity\":\"cut\",\"frames\":107,\"sfx_type\":\"...\",\"soundscape_en\":\"1-3 positive English ambient/action sound sentences\",\"is_vo\":true,\"speaker\":\"\",\"text\":\"\",\"logic_note\":\"...\",\"kf_prompt\":\"...\",\"video_prompt\":\"...\"}]}"
         )
         exp_messages = [
             {"role": "system", "content": sys_prompt},
@@ -929,12 +926,14 @@ def _expand_shot_batches(
                         merged["kf_prompt"] = str(gen["kf_prompt"]).strip()
                     if gen.get("video_prompt"):
                         merged["video_prompt"] = str(gen["video_prompt"]).strip()
+                    if gen.get("soundscape_en"):
+                        merged["soundscape_en"] = str(gen["soundscape_en"]).strip()
                     if gen.get("frames") is not None:
                         merged["frames"] = _parse_frames_safe(gen.get("frames"), default=int(merged.get("frames") or 90))
                     if gen.get("sfx_type") in SFX_CATALOG and gen.get("sfx_type") not in ("auto", "none", "room_tone"):
                         merged["sfx_type"] = gen["sfx_type"]
                 else:
-                    for k in ("title", "logic_note", "kf_prompt", "video_prompt", "sfx_type"):
+                    for k in ("title", "logic_note", "kf_prompt", "video_prompt", "soundscape_en", "sfx_type"):
                         if gen.get(k):
                             merged[k] = gen[k]
                     if gen.get("frames") is not None:
@@ -1304,7 +1303,7 @@ def expand_single_shot(shot: dict, meta: dict, all_shots: list[dict] | None = No
                 f"{_EXHAUSTIVE_KF_SPEC}\n"
                 f"- {_EXHAUSTIVE_VID_SPEC}\n"
                 "- Pick accurate active `sfx_type` from [rain, wind, city_night, kitchen_steam, ocean, forest, clock, footsteps, crowd, room_tone, none].\n"
-                "Return ONLY JSON: {\"title\":\"简短中文镜名\",\"logic_note\":\"...\",\"kf_prompt\":\"...\",\"video_prompt\":\"...\",\"sfx_type\":\"...\",\"frames\":90}"
+                "Return ONLY JSON: {\"title\":\"简短中文镜名\",\"logic_note\":\"...\",\"kf_prompt\":\"...\",\"video_prompt\":\"...\",\"soundscape_en\":\"1-3 positive English ambient/action sound sentences\",\"sfx_type\":\"...\",\"frames\":107}"
             ),
         },
         {
@@ -1328,11 +1327,11 @@ def expand_single_shot(shot: dict, meta: dict, all_shots: list[dict] | None = No
         if res.get("logic_note"):
             out["logic_note"] = str(res["logic_note"]).strip()
         kf_p = _inject_wardrobe_lock(str(res["kf_prompt"]).strip(), meta)
-        if "zero written text" not in kf_p.lower() and "no text" not in kf_p.lower():
-            kf_p = kf_p.rstrip(".") + ". Strictly zero written text, zero subtitles, zero watermarks."
         out["kf_prompt"] = kf_p
         if res.get("video_prompt"):
             out["video_prompt"] = str(res["video_prompt"]).strip()
+        if res.get("soundscape_en"):
+            out["soundscape_en"] = str(res["soundscape_en"]).strip()
         sfx = str(res.get("sfx_type") or "").strip()
         inferred = detect_sfx(f"{out.get('title','')} {out['kf_prompt']} {out.get('video_prompt','')}")
         if sfx in SFX_CATALOG and sfx not in ("auto", "none", "room_tone"):

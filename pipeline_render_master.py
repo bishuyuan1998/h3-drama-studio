@@ -120,9 +120,18 @@ def make_fl2va_graph(project_dir: Path, row: dict, vm: dict | None, params: dict
     if not _graph_p.is_absolute():
         _graph_p = STUDIO_ROOT / _graph_p
     g = json.loads(_graph_p.read_text(encoding="utf-8-sig"))
+    unet_candidates = (
+        [
+            "minimax_h3_fl2va_pruned_fp8_scaled.safetensors",
+            "minimax_h3_fl2va_pruned_w6a8.safetensors",
+            "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+            g["1"]["inputs"].get("unet_name", ""),
+        ]
+        if CFG.get("compute_mode") == "easycolab_cloud"
+        else [g["1"]["inputs"].get("unet_name", ""), "minimax_h3_fl2va_pruned_int8_convrot.safetensors"]
+    )
     g["1"]["inputs"]["unet_name"] = cc.resolve_model_name(
-        "unet", [g["1"]["inputs"].get("unet_name", ""), "minimax_h3_fl2va_pruned_int8_convrot.safetensors"],
-        "minimax_h3_fl2va_pruned_int8_convrot.safetensors", cfg=CFG,
+        "unet", unet_candidates, "minimax_h3_fl2va_pruned_int8_convrot.safetensors", cfg=CFG,
     )
     g["10"]["inputs"]["clip_name"] = cc.resolve_model_name(
         "clip", [g["10"]["inputs"].get("clip_name", ""), "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"],
@@ -161,24 +170,28 @@ def make_fl2va_graph(project_dir: Path, row: dict, vm: dict | None, params: dict
 
     g["first_img"]["inputs"]["image"] = stage_hashed(first_frame_path, ns)
 
-    ref_prefix = "At 0.00 seconds in the target video, <Picture 1> is fully referenced."
+    ref_prefix = "For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced."
     motion_strength = str(params.get("motion_strength", "realistic")).lower()
     if motion_strength == "subtle":
-        motion_directive = "Subtle, measured, physically grounded micro-motion and steady tripod camera framing, preserving the exact subject appearance, skin pores, and wardrobe of <Picture 1>."
+        motion_directive = "Measured, physically grounded micro-motion and a steady camera preserve the exact subject likeness, natural skin pores, and wardrobe from <Picture 1>."
     elif motion_strength == "normal":
-        motion_directive = "Clear, believable real-world body movement and natural documentary camera motion, keeping the exact subject face and unretouched wardrobe textures of <Picture 1>."
+        motion_directive = "Clear, believable real-world human biomechanics and smooth documentary camera movement preserve the exact face and unretouched wardrobe textures from <Picture 1>."
     elif motion_strength == "realistic":
-        motion_directive = "Physically grounded, true-to-life real-world human biomechanics with natural weight, inertia, subtle breathing, micro-expressions, and authentic documentary camera movement; strictly preserve the subject's real facial identity, unretouched skin texture, and exact wardrobe from <Picture 1> without exaggerated theatrical flailing or morphing."
+        motion_directive = "Physically grounded human biomechanics with real weight, momentum, subtle breathing, natural eye blinks, and authentic camera inertia strictly preserve the subject's likeness, natural skin texture, and exact wardrobe from <Picture 1>."
     else:
-        motion_directive = "Vivid, unmistakable, high-energy physical action with grounded real-world limb/torso inertia and active live-action cinema camera motion; strictly execute every described action cleanly from start to finish while keeping the subject identity and exact wardrobe of <Picture 1>."
+        motion_directive = "Full-range, unmistakable physical action with real limb and torso inertia, vivid environmental reaction, and decisive cinema camera motion cleanly execute every described beat while preserving the subject identity and exact wardrobe from <Picture 1>."
 
     quality_tail = (
-        "Photorealistic live-action 35mm cinema footage, physically plausible anatomy, real-world gravity, "
-        "natural weight and secondary motion, consistent contact shadows and stable lighting, unretouched skin and fabric textures, "
-        "zero CGI sheen, zero morphing artifacts, single unbroken continuous shot, no jump cut, strictly zero written text or subtitles."
+        "Shot as continuous 35mm live-action cinema footage with physically plausible anatomy, real-world gravity, "
+        "natural fabric and hair inertia, consistent contact shadows, stable practical lighting, and unretouched natural textures."
     )
     motion = (row.get("video_prompt") or "").strip()
-    amb_en = (row.get("ambient_prompt") or pe.SFX_CATALOG.get(row.get("sfx_type", "room_tone"), pe.SFX_CATALOG["room_tone"])[1]).strip()
+    amb_en = (
+        (row.get("soundscape_en") or "").strip()
+        or (row.get("ambient_prompt") or pe.SFX_CATALOG.get(row.get("sfx_type", "room_tone"), pe.SFX_CATALOG["room_tone"])[1]).strip()
+    )
+    music_en = (row.get("music_en") or "N/A").strip() or "N/A"
+    shot_prefix = "" if motion.lower().startswith("live-action") or motion.lower().startswith("cinematic") else "Live-action, cinematic, "
 
     if has_sync:
         wav_path = Path(vm["file"])
@@ -191,21 +204,26 @@ def make_fl2va_graph(project_dir: Path, row: dict, vm: dict | None, params: dict
             "vae", [g["audio_vae_dry"]["inputs"].get("vae_name", ""), "minimax_h3_audio_vae_fp32.safetensors"],
             "minimax_h3_audio_vae_fp32.safetensors", cfg=CFG,
         )
+        spoken_line = str(vm.get("text") or "").strip()
+        dialogue_clause = (
+            f"The on-screen speaker (S1) says: <d>[Chinese] {spoken_line}</d> "
+            "with clear, natural lip, jaw, and cheek articulation timed to the supplied audio."
+        )
         prompt = (
-            f"{ref_prefix}\n\nintegrated_multimodal_description: "
-            f"[Shot 1] {motion} {motion_directive} "
-            f"Clearly articulate the exact Mandarin syllables with natural lip, jaw, and cheek movement "
-            f"timed to the supplied audio; natural blinks and breathing. {quality_tail}"
-            f'\n\noverall_soundscape: Exact on-camera audio-guided Mandarin dialogue: "{vm["text"]}". Subtle ambient background: {amb_en}.'
+            f"{ref_prefix}\n\n"
+            f"integrated_multimodal_description: [Shot 1] {shot_prefix}{motion} {dialogue_clause} {motion_directive} {quality_tail}\n\n"
+            f"overall_soundscape: {amb_en}.\n\n"
+            f"non_diegetic_music: {music_en}"
         )
     else:
         for node in ("audio_ref", "audio_vae_dry", "audio_guide"):
             g.pop(node, None)
         g["8"]["inputs"]["conditioning"] = ["16", 0]
         prompt = (
-            f"{ref_prefix}\n\nintegrated_multimodal_description: "
-            f"[Shot 1] {motion} {motion_directive} {quality_tail}"
-            f"\n\noverall_soundscape: Natural cinematic ambient environmental soundscape only (zero speech): {amb_en}."
+            f"{ref_prefix}\n\n"
+            f"integrated_multimodal_description: [Shot 1] {shot_prefix}{motion} {motion_directive} {quality_tail}\n\n"
+            f"overall_soundscape: {amb_en}.\n\n"
+            f"non_diegetic_music: {music_en}"
         )
 
     seed_offset = int(params.get("base_seed", 500)) % 10000

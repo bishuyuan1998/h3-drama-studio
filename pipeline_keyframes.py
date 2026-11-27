@@ -79,6 +79,104 @@ def ensure_main_anchor(project_dir: Path, meta: dict):
     print(f"[Anchor] Generated -> {main_anchor}", flush=True)
 
 
+def _compute_h3_image_size(w: int, h: int) -> tuple[int, int]:
+    """Compute sharp ~2K area (multiple of 32) preserving aspect ratio for MiniMax-H3-Image."""
+    ratio = (w / h) if (w and h) else (16.0 / 9.0)
+    if ratio >= 1.55:
+        return (2048, 1152)
+    if ratio <= 0.65:
+        return (1152, 2048)
+    target_area = 2048 * 1152
+    img_w = max(512, int(round(((target_area * ratio) ** 0.5) / 32.0)) * 32)
+    img_h = max(512, int(round(((target_area / ratio) ** 0.5) / 32.0)) * 32)
+    return (img_w, img_h)
+
+
+def build_h3_image_graph(proj_name: str, sid: str, uploaded_refs: list[str], w: int, h: int, seed: int, prompt: str, style: str):
+    """Official Comfy-Org MiniMax-H3-Image 6-step native CFG=1.0 reference-conditioned 2K PNG workflow."""
+    img_w, img_h = _compute_h3_image_size(w, h)
+    p_clean = (prompt or "").strip()
+    # Strip legacy negative-word tail that degrades CFG=1.0 MiniMax-H3-Image prompts
+    for neg_pat in (
+        "Strictly zero written text, zero subtitles, zero watermarks.",
+        "Zero written text, zero subtitles, zero watermarks.",
+    ):
+        p_clean = p_clean.replace(neg_pat, "").strip()
+
+    style_clean = (style or "").strip()
+    style_en = style_clean if (style_clean and all(ord(c) < 128 for c in style_clean)) else ""
+    style_tail = f" Photographic look: {style_en}." if style_en else ""
+
+    if "<subject 1>" in p_clean.lower() and "<picture 1>" in p_clean.lower():
+        full_prompt = f"{p_clean}{style_tail}"
+    else:
+        ref_intro = (
+            "<Subject 1> is the person in <Picture 1>. "
+            "<Subject 1>'s facial identity, bone structure, and likeness from <Picture 1> are preserved, "
+            "while clothing, body posture, camera angle, lighting, and surrounding environment are fully transformed into the target scene. "
+        )
+        full_prompt = (
+            f"{ref_intro}{p_clean}{style_tail} "
+            "Shot as an authentic unretouched 35mm live-action film still with sharp optical focus, "
+            "natural human skin pores, crisp woven fabric textures, physically grounded shadows, and clean open framing."
+        )
+
+    unet_name = cc.resolve_model_name(
+        "unet",
+        ["minimax_h3_image_pruned_w4a8.safetensors", "minimax_h3_image_pruned_int8_convrot.safetensors"],
+        "minimax_h3_image_pruned_w4a8.safetensors",
+        cfg=CFG,
+    )
+    clip_name = cc.resolve_model_name(
+        "clip",
+        ["qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors", "qwen3vl_32b_minimax_h3_int8_convrot.safetensors"],
+        "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+        cfg=CFG,
+    )
+    vae_name = cc.resolve_model_name(
+        "vae",
+        ["minimax_h3_image_vae_fp16.safetensors"],
+        "minimax_h3_image_vae_fp16.safetensors",
+        cfg=CFG,
+    )
+
+    cond_inputs = {
+        "clip": ["10", 0],
+        "vae": ["17", 0],
+        "prompt": full_prompt,
+        "width": img_w,
+        "height": img_h,
+    }
+    g = {
+        "1": {"class_type": "UNETLoader", "inputs": {"unet_name": unet_name, "weight_dtype": "default"}},
+        "10": {"class_type": "CLIPLoader", "inputs": {"clip_name": clip_name, "type": "minimax", "device": "default"}},
+        "17": {"class_type": "VAELoader", "inputs": {"vae_name": vae_name}},
+        "32": {"class_type": "MiniMaxH3ImageConditioning", "inputs": cond_inputs},
+        "33": {"class_type": "ConditioningZeroOut", "inputs": {"conditioning": ["32", 0]}},
+        "38": {
+            "class_type": "KSampler",
+            "inputs": {
+                "seed": seed,
+                "steps": 6,
+                "cfg": 1.0,
+                "sampler_name": "euler",
+                "scheduler": "simple",
+                "denoise": 1.0,
+                "model": ["1", 0],
+                "positive": ["32", 0],
+                "negative": ["33", 0],
+                "latent_image": ["32", 1],
+            },
+        },
+        "42": {"class_type": "VAEDecode", "inputs": {"samples": ["38", 0], "vae": ["17", 0]}},
+        "9": {"class_type": "SaveImage", "inputs": {"images": ["42", 0], "filename_prefix": f"studio_kf/{proj_name}_{sid}"}},
+    }
+    for i, ref_rel in enumerate(uploaded_refs, 1):
+        g[f"ref_{i}"] = {"class_type": "LoadImage", "inputs": {"image": ref_rel}}
+        g["32"]["inputs"][f"images.image_{i}"] = [f"ref_{i}", 0]
+    return g, (img_w, img_h)
+
+
 def build_ref2va_still_graph(proj_name: str, sid: str, uploaded_refs: list[str], w: int, h: int, seed: int, prompt: str, style: str):
     ref_hint = (
         "Reference ONLY the person's facial identity and bone structure from <Picture 1>; "
@@ -203,6 +301,10 @@ def run_keyframes(project_dir: Path, force: bool = False):
     }
     st_file.write_text(json.dumps(st, ensure_ascii=False, indent=2), encoding="utf-8")
 
+    has_h3_image = cc.has_model("unet", "minimax_h3_image", cfg=CFG) and cc.has_model("vae", "minimax_h3_image_vae", cfg=CFG)
+    kf_engine = "minimax_h3_image" if has_h3_image else "ref2va_still"
+    print(f"[Keyframes] Engine: {kf_engine}", flush=True)
+
     for idx, row in enumerate(storyboard, 1):
         sid = row["shot_id"]
         w, h = row["size"]
@@ -218,6 +320,7 @@ def run_keyframes(project_dir: Path, force: bool = False):
             continue
 
         direct = row.get("kf_direct")
+        img_size = (w, h)
         if direct and (anchors_dir / direct).is_file():
             refs = [direct]
             kf_hash = compute_kf_hash({"direct": direct, "size": [w, h]}, anchors_dir, refs)
@@ -226,19 +329,22 @@ def run_keyframes(project_dir: Path, force: bool = False):
             direct = None
             refs = [r for r in row.get("kf_refs", ["main.png"]) if (anchors_dir / r).is_file()] or ["main.png"]
             uploaded_refs = [_stage_ref(r) for r in refs]
-            g = build_ref2va_still_graph(project_dir.name, sid, uploaded_refs, w, h, int(row["seed"]), row["kf_prompt"], meta.get("style", ""))
-            kf_hash = compute_kf_hash(g, anchors_dir, refs)
+            if has_h3_image:
+                g, img_size = build_h3_image_graph(project_dir.name, sid, uploaded_refs, w, h, int(row["seed"]), row["kf_prompt"], meta.get("style", ""))
+            else:
+                g = build_ref2va_still_graph(project_dir.name, sid, uploaded_refs, w, h, int(row["seed"]), row["kf_prompt"], meta.get("style", ""))
+            kf_hash = compute_kf_hash({"engine": kf_engine, "graph": g}, anchors_dir, refs)
 
         prev_stamp = json.loads(stamp_file.read_text(encoding="utf-8")) if stamp_file.is_file() else {}
         if out_png.is_file() and not force and prev_stamp.get("hash") == kf_hash:
-            print(f"  [{idx}/{len(storyboard)}] {sid}_first.png exact hash match, skip.", flush=True)
+            print(f"  [{idx}/{len(storyboard)}] {sid}_first.png exact hash match ({kf_engine}), skip.", flush=True)
             st["shot_states"][sid] = "done"
             st["done_shots"] = sum(1 for v in st["shot_states"].values() if v == "done")
             st_file.write_text(json.dumps(st, ensure_ascii=False, indent=2), encoding="utf-8")
             continue
 
         if out_png.is_file() and not force:
-            print(f"  [{idx}/{len(storyboard)}] {sid} prompt/anchor changed -> regenerating keyframe...", flush=True)
+            print(f"  [{idx}/{len(storyboard)}] {sid} prompt/anchor/engine changed -> regenerating keyframe...", flush=True)
 
         st["current_shot"] = sid
         st["shot_states"][sid] = "running"
@@ -256,23 +362,32 @@ def run_keyframes(project_dir: Path, force: bool = False):
         t0 = time.monotonic()
         pid = cc.enqueue(g, cfg=CFG)
         res = cc.wait_job(pid, timeout=600, cfg=CFG)
-        vids = cc.download_artifacts(res, ".mp4", cache_dir=kf_dir / "_dl", cfg=CFG)
-        if not vids:
-            raise RuntimeError(f"{sid}: no video returned")
-        tmp_png = out_png.with_suffix(".tmp.png")
-        subprocess.run([FFMPEG, "-y", "-v", "error", "-i", str(vids[0]), "-vf", "select=eq(n\\,3)", "-frames:v", "1", str(tmp_png)], check=True)
-        tmp_png.replace(out_png)
+        if has_h3_image:
+            imgs = cc.download_artifacts(res, ".png", cache_dir=kf_dir / "_dl", cfg=CFG)
+            if not imgs:
+                raise RuntimeError(f"{sid}: MiniMax-H3-Image returned no PNG")
+            tmp_png = out_png.with_suffix(".tmp.png")
+            shutil.copy2(imgs[0], tmp_png)
+            tmp_png.replace(out_png)
+        else:
+            vids = cc.download_artifacts(res, ".mp4", cache_dir=kf_dir / "_dl", cfg=CFG)
+            if not vids:
+                raise RuntimeError(f"{sid}: no video returned")
+            tmp_png = out_png.with_suffix(".tmp.png")
+            subprocess.run([FFMPEG, "-y", "-v", "error", "-i", str(vids[0]), "-vf", "select=eq(n\\,3)", "-frames:v", "1", str(tmp_png)], check=True)
+            tmp_png.replace(out_png)
         stamp_file.write_text(json.dumps({
             "hash": kf_hash,
+            "engine": kf_engine,
             "prompt": row["kf_prompt"],
             "refs": refs,
-            "size": [w, h],
+            "size": list(img_size),
             "seed": int(row["seed"]),
         }, ensure_ascii=False, indent=2), encoding="utf-8")
         st["shot_states"][sid] = "done"
         st["done_shots"] = sum(1 for v in st["shot_states"].values() if v == "done")
         st_file.write_text(json.dumps(st, ensure_ascii=False, indent=2), encoding="utf-8")
-        print(f"  [{idx}/{len(storyboard)}] {sid}_first.png ({w}x{h}) DONE in {time.monotonic()-t0:.1f}s", flush=True)
+        print(f"  [{idx}/{len(storyboard)}] {sid}_first.png ({img_size[0]}x{img_size[1]}, {kf_engine}) DONE in {time.monotonic()-t0:.1f}s", flush=True)
 
     st.update(state="stage_done", current_shot=None)
     st_file.write_text(json.dumps(st, ensure_ascii=False, indent=2), encoding="utf-8")
